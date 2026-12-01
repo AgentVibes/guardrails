@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.6 (2026-12-01)
+
 - **Toolchain speed report in `guardrails doctor` (`src/toolchain.ts`,
   `configs/toolchain.json`).** Scans tracked `package.json` files (root and
   workspaces, skipping `node_modules`) and `.github/workflows/*.yml|yaml` `run:`
