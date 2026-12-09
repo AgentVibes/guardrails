@@ -19,6 +19,7 @@ import { collectOverrides, type OverrideReport } from "./overrides.js";
 import { packageRoot, rulesDir, structureRulesDir } from "./packagePaths.js";
 import { driftMessage, presetDrift } from "./presetDrift.js";
 import { declaredRuleDirs } from "./repoRules.js";
+import { hasNativeTypescriptSplit, readRootPackage } from "./tasks/resolveBinary.js";
 import { scanToolchain, ToolchainConfigError, type ToolchainReport } from "./toolchain.js";
 import { pinnedVersion, tryResolveTool } from "./toolResolve.js";
 import { detectWiring, type WiringReport } from "./wiring.js";
@@ -102,6 +103,16 @@ function discoverConfigs(cwd: string): Record<string, string> {
     found[".agentvibes/project.toml"] = "absent";
   }
   return found;
+}
+
+const TS_SPLIT_NOTE =
+  "tsc7 split (typescript -> @typescript/typescript6, tsc from @typescript/native). Temporary: remove once TypeScript 7.1 is stable and the API users (tsdown dts, Next, Expo, typescript-eslint, dependency-cruiser) work on it.";
+
+function typescriptSplitNote(root: string): { present: true; note: string } | { present: false } {
+  const allDeps = readRootPackage(root)?.allDeps;
+  return hasNativeTypescriptSplit(root, allDeps)
+    ? { present: true, note: TS_SPLIT_NOTE }
+    : { present: false };
 }
 
 type LanguagesRead = ({ status: "read" } & LanguageSet) | { status: "unreadable"; error: string };
@@ -189,6 +200,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
         : {}),
     },
     rulesetSha: rulesetSha(),
+    typescriptSplit: typescript ? typescriptSplitNote(root) : { present: false as const },
     configDiscovery: discoverConfigs(root),
     // Preset drift: reported and gated in every repo, the same
     // rule `verify` applies.
@@ -219,6 +231,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     }
     printLanguages(languages);
     console.log(`ruleset    sha256:${result.rulesetSha.slice(0, 16)}…`);
+    if (result.typescriptSplit.present) console.log(`typescript    ${result.typescriptSplit.note}`);
     console.log(`config discovery in ${root}:`);
     for (const [k, v] of Object.entries(result.configDiscovery)) {
       console.log(`  ${k.padEnd(28)} ${v}`);

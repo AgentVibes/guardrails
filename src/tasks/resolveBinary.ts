@@ -133,3 +133,26 @@ export function parseMajorVersion(spec: string): number | undefined {
   const single = spec.trim().match(/^[~^>=<\s]*(\d+)$/);
   return single?.[1] !== undefined ? Number(single[1]) : undefined;
 }
+
+/**
+ * The TypeScript 7 split: `@typescript/native` (the `typescript@7` package under
+ * an alias, which provides the `tsc` bin) next to `typescript` pinned to 6.x for
+ * the API users. True when it is installed (or declared) at major >= 7.
+ */
+export function nativeTypescriptMajor(
+  root: string,
+  declared: Record<string, string> | undefined,
+): number | undefined {
+  const installed = installedPackageVersion(root, "@typescript/native");
+  if (installed !== undefined) return parseMajorVersion(installed);
+  const spec = declared?.["@typescript/native"];
+  return spec !== undefined ? parseMajorVersion(spec) : undefined;
+}
+
+export function hasNativeTypescriptSplit(
+  root: string,
+  declared: Record<string, string> | undefined,
+): boolean {
+  const major = nativeTypescriptMajor(root, declared);
+  return major !== undefined && major >= 7;
+}
