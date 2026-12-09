@@ -5,7 +5,11 @@ import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { isPlaceholderReason } from "./overrideDeclarations.js";
 import { toolchainConfig } from "./packagePaths.js";
-import { installedPackageVersion, parseMajorVersion } from "./tasks/resolveBinary.js";
+import {
+  hasNativeTypescriptSplit,
+  installedPackageVersion,
+  parseMajorVersion,
+} from "./tasks/resolveBinary.js";
 
 export type ToolchainSeverity = "warning" | "error" | "off";
 
@@ -247,6 +251,10 @@ function isTypescriptTooOld(
   rootHasNativePreview: boolean,
 ): { flagged: boolean; detail: string } {
   if (rootHasNativePreview || allDeps["@typescript/native-preview"] !== undefined) {
+    return { flagged: false, detail: "" };
+  }
+  // The split: `tsc` is TypeScript 7 (@typescript/native), `typescript` stays 6 for the API.
+  if (hasNativeTypescriptSplit(pkgDir, allDeps) || hasNativeTypescriptSplit(root, allDeps)) {
     return { flagged: false, detail: "" };
   }
   const installed =

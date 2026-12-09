@@ -162,7 +162,20 @@ function typescriptVersionCases(): void {
       devDependencies: { typescript: "^5.7.3", "@typescript/native-preview": "^7.0.0-dev" },
     }),
   });
+  const tsSplit = makeFixture({
+    "package.json": JSON.stringify({
+      name: "example-app",
+      devDependencies: {
+        typescript: "npm:@typescript/typescript6@^6.0.2",
+        "@typescript/native": "npm:typescript@^7.0.2",
+      },
+    }),
+  });
   try {
+    check(
+      "typescript 6 with the @typescript/native split is NOT flagged",
+      !scanToolchain(tsSplit).findings.some((f) => f.tool === "typescript"),
+    );
     check(
       "typescript 5 is flagged",
       scanToolchain(ts5).findings.some((f) => f.tool === "typescript"),
@@ -180,6 +193,7 @@ function typescriptVersionCases(): void {
       !scanToolchain(tsNative).findings.some((f) => f.tool === "typescript"),
     );
   } finally {
+    rmSync(tsSplit, { recursive: true, force: true });
     rmSync(ts5, { recursive: true, force: true });
     rmSync(ts6, { recursive: true, force: true });
     rmSync(ts7, { recursive: true, force: true });

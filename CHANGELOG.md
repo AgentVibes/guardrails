@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.4.7 (2026-12-09)
+
+- **`guardrails typecheck`, `doctor` and the toolchain scan understand the TypeScript 7
+  split** (`typescript: npm:@typescript/typescript6@^6.0.2` next to
+  `@typescript/native: npm:typescript@^7.0.2`). With `@typescript/native` at major >= 7,
+  `tsc` is treated as native (priority 20, no legacy warning, no slow-tool finding for the
+  6.x `typescript`). The legacy warning now recommends the split, and `doctor` prints a
+  note that it is temporary until TypeScript 7.1 is stable and the API users work on it.
+  guardrails itself uses the split.
+
 ## 0.4.6 (2026-12-01)
 
 - **Toolchain speed report in `guardrails doctor` (`src/toolchain.ts`,

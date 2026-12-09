@@ -3,13 +3,21 @@ import { join } from "node:path";
 import { hasLanguage, languagesOrDetected } from "../lang/languages.js";
 import {
   findLocalBin,
+  hasNativeTypescriptSplit,
   installedPackageVersion,
   parseMajorVersion,
   readRootPackage,
 } from "./resolveBinary.js";
 import type { TaskProvider } from "./types.js";
 
+const SPLIT_HINT =
+  'typescript: "npm:@typescript/typescript6@^6.0.2" plus @typescript/native: "npm:typescript@^7.0.2"';
+
 function typescriptVersionInfo(root: string): { version?: string; major?: number | undefined } {
+  // The split keeps `typescript` on 6.x for API users; `tsc` then comes from @typescript/native.
+  if (hasNativeTypescriptSplit(root, readRootPackage(root)?.allDeps)) {
+    return { version: "@typescript/native", major: 7 };
+  }
   const installed = installedPackageVersion(root, "typescript");
   if (installed !== undefined) {
     return { version: installed, major: parseMajorVersion(installed) };
@@ -57,7 +65,7 @@ export const tscProvider: TaskProvider = {
   id: "tsc",
   verb: "typecheck",
   binary: "tsc",
-  installHint: "pnpm add -D typescript@^7.0.2 (or @typescript/native-preview)",
+  installHint: `pnpm add -D typescript@^7.0.2 (or the split: ${SPLIT_HINT})`,
   detect: (root) => {
     if (!isTypescriptProject(root)) {
       return { applicable: false, reason: "no TypeScript project or tsconfig.json" };
@@ -79,7 +87,7 @@ export const tscProvider: TaskProvider = {
   warning: (root) => {
     const { version, major } = typescriptVersionInfo(root);
     if (major !== undefined && major < 7) {
-      return `guardrails typecheck: warning — typescript ${version} is JS-based; upgrade to typescript >= 7 (7.0.2+) or @typescript/native-preview (tsgo) for native speed`;
+      return `guardrails typecheck: warning — typescript ${version} is JS-based; upgrade to typescript >= 7 (7.0.2+), or keep API users on 6 with the split (${SPLIT_HINT}), or use @typescript/native-preview (tsgo), for native speed`;
     }
     return undefined;
   },

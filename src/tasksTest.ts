@@ -134,6 +134,16 @@ function detectionCases(): void {
     "package.json": '{"name":"example-app","devDependencies":{"typescript":"^5.7.3"}}',
     "tsconfig.json": "{}",
   });
+  const tsSplit = makeFixture({
+    "package.json": JSON.stringify({
+      name: "example-app",
+      devDependencies: {
+        typescript: "npm:@typescript/typescript6@^6.0.2",
+        "@typescript/native": "npm:typescript@^7.0.2",
+      },
+    }),
+    "tsconfig.json": "{}",
+  });
   const rustOnly = makeFixture({
     "Cargo.toml": '[package]\nname = "example-crate"\nversion = "0.1.0"\n',
   });
@@ -160,6 +170,19 @@ function detectionCases(): void {
       r5.id === "tsc" && typeof r5.warning === "string" && r5.warning.includes("typescript >= 7"),
       JSON.stringify(r5),
     );
+    const rSplit = resolvedProvider("typecheck", tsSplit);
+    check(
+      "typecheck tsc7 split (typescript 6 + @typescript/native 7) is native: no warning, priority of tsc >= 7",
+      rSplit.id === "tsc" &&
+        rSplit.warning === undefined &&
+        JSON.stringify(rSplit.argv) === JSON.stringify(["tsc", "--noEmit", "-p", "tsconfig.json"]),
+      JSON.stringify(rSplit),
+    );
+    check(
+      "typecheck legacy warning recommends the split",
+      typeof r5.warning === "string" && r5.warning.includes("@typescript/typescript6"),
+      JSON.stringify(r5),
+    );
     const rFlag = resolvedProvider("typecheck", ts7, ["-p", "tsconfig.build.json"]);
     check(
       "typecheck respects -p tsconfig path arg",
@@ -182,6 +205,7 @@ function detectionCases(): void {
     );
   } finally {
     rmSync(ts7, { recursive: true, force: true });
+    rmSync(tsSplit, { recursive: true, force: true });
     rmSync(tsgoDir, { recursive: true, force: true });
     rmSync(ts5, { recursive: true, force: true });
     rmSync(rustOnly, { recursive: true, force: true });
