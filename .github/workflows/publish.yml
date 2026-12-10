@@ -11,7 +11,7 @@ name: publish
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*.*.*"]
   workflow_dispatch:
     inputs:
       ref:
