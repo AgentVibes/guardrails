@@ -925,3 +925,21 @@ reason = "custom loader plugin not yet migrated to rspack"
 `pnpm check` = build (tsc) + biome + fixture harness + twin coverage +
 gate-can-go-red test + metrics/init/severity/screens/hooks/iterate/leaks.
 CI runs exactly that, blocking.
+
+### Releasing
+
+1. Merge the version bump in `package.json` and its `CHANGELOG.md` entry.
+2. Tag that commit `vX.Y.Z` and push the tag. The `publish` workflow runs
+   `pnpm check` and publishes the version to npm.
+3. When the run is green and the version is on npm, move `v0` to the same
+   commit, so that repositories using `guardrails-gate.yml@v0` get the gate of
+   this release:
+
+   ```sh
+   git fetch origin "+refs/tags/v0:refs/tags/v0"
+   git push "--force-with-lease=refs/tags/v0:$(git rev-parse v0)" \
+     origin "vX.Y.Z^{commit}:refs/tags/v0"
+   ```
+
+   A breaking change to the gate's inputs does not go to `v0`: it needs a new
+   major tag.
