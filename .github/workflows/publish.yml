@@ -1,11 +1,12 @@
-# Publishes @agentvibes/guardrails to npm through trusted publishing (OIDC):
-# no npm token is stored anywhere, and no one-time code is needed. npm accepts
-# the run because the package's settings on npmjs.com name this repository and
-# this workflow file as its Trusted Publisher. Until that setting exists the
-# publish step fails with an auth error and nothing is published.
+# Publishes @agentvibes/guardrails to npm when a version tag is pushed.
+# Needs the repository secret NPM_TOKEN: an npmjs.com token that may publish
+# this package without a one-time code. Only the last two steps see it. Without
+# it, or when npm refuses it, `npm whoami` fails and nothing is published.
 #
-# GitHub-hosted runner on purpose: npm trusted publishing does not accept
-# self-hosted runners. The repository is public, so hosted minutes are free.
+# A version that is already on npm is skipped, so a manual run on the latest tag
+# checks the token and publishes nothing.
+#
+# GitHub-hosted runner on purpose: the repository is public.
 name: publish
 
 on:
@@ -19,7 +20,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   publish:
@@ -32,8 +32,7 @@ jobs:
 
       - uses: jdx/mise-action@v2
 
-      # Trusted publishing needs npm >= 11.5.1. Pinned to the 11 line, not
-      # `latest`: npm 12 requires node ^22.22.2 || ^24.15.0 || >=26 and refuses
+      # Pinned to the 11 line, not `latest`: npm 12 requires node ^22.22.2 || ^24.15.0 || >=26 and refuses
       # the node 25 that mise.toml pins (EBADENGINE, v0.2.7 run 38754980567).
       - run: npm install -g npm@11
 
@@ -52,4 +51,24 @@ jobs:
 
       - run: pnpm check
 
-      - run: npm publish --access public
+      # npm expands the variable itself, so the token is never written to disk.
+      - name: npm accepts the token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # shellcheck disable=SC2016 # the literal text is wanted
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' >> ~/.npmrc
+          npm whoami --registry=https://registry.npmjs.org/
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")"
+          case "$status" in
+            200) echo "$name@$version is already on npm, nothing to publish" ;;
+            404) npm publish --access public --registry=https://registry.npmjs.org/ ;;
+            *) echo "npm answered $status for $name@$version, not publishing" >&2; exit 1 ;;
+          esac
