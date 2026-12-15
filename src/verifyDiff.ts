@@ -12,6 +12,7 @@ import {
   gitRoot,
   renamedFrom,
   resolveMergeBase,
+  TS_PATHSPECS,
 } from "./gitDiff.js";
 import { dropJsxSuppressed } from "./jsxSuppress.js";
 import { hasLanguage, type LanguageId, resolveLanguages } from "./lang/languages.js";
@@ -20,7 +21,7 @@ import { OverrideConfigError } from "./overrideDeclarations.js";
 import { collectOverrides } from "./overrides.js";
 import { ruleFixtureFilter, rulesConfig } from "./packagePaths.js";
 import { type RunCollector, recordLanguageFindings } from "./record/record.js";
-import { dedupeFindings, repoCanonFallback, ruleConfigs } from "./repoRules.js";
+import { dedupeFindings, repoCanonFallback, repoOnlyConfigs, ruleConfigs } from "./repoRules.js";
 import {
   dropScopeExempt,
   ScreenScopeError,
@@ -80,7 +81,7 @@ export function resolveRung(cwd: string, base: string | undefined): Rung {
   return { kind: "added-lines", root, mergeBase: mb };
 }
 
-function planFor(rung: Rung): Plan {
+function planFor(rung: Rung, pathspecs: readonly string[] = TS_PATHSPECS): Plan {
   return match(rung)
     .with({ kind: "whole-tree" }, () => ({
       rungLabel: "whole-tree (not a git repository — nothing to diff against, gating everything)",
@@ -89,7 +90,7 @@ function planFor(rung: Rung): Plan {
       size: { kind: "tree" as const },
     }))
     .with({ kind: "whole-file" }, ({ root }) => {
-      const { tracked, untracked } = changedFiles(root, "HEAD");
+      const { tracked, untracked } = changedFiles(root, "HEAD", pathspecs);
       const files = [...new Set([...tracked, ...untracked])];
       return {
         rungLabel:
@@ -100,13 +101,13 @@ function planFor(rung: Rung): Plan {
       };
     })
     .with({ kind: "added-lines" }, ({ root, mergeBase }) => {
-      const { tracked, untracked } = changedFiles(root, mergeBase);
+      const { tracked, untracked } = changedFiles(root, mergeBase, pathspecs);
       const untrackedSet = new Set(untracked);
       // One rename-aware diff for every changed file: a renamed file's added
       // lines are its hunks only, so a pure rename contributes no added lines
       // and an inherited violation never gates. A file absent from the map has
       // no added lines (pure rename, deletion) — nothing to keep.
-      const addedByFile = addedLinesByFile(root, mergeBase);
+      const addedByFile = addedLinesByFile(root, mergeBase, pathspecs);
       const files = [...new Set([...tracked, ...untracked])];
       return {
         rungLabel: `added-lines vs merge-base ${mergeBase.slice(0, 12)}`,
@@ -150,14 +151,16 @@ export function runVerifyDiffCollect(
 ): VerifyDiffResult {
   const { languages } = resolveLanguages(cwd);
   const rung = resolveRung(cwd, base);
-  const ts = hasLanguage(languages, "typescript")
-    ? typescriptDiff(cwd, rung)
-    : { rungLabel: planFor(rung).rungLabel, filesScanned: 0, violations: [] };
+  const isTs = hasLanguage(languages, "typescript");
+  // Every checkout is scanned with the repo's own sgconfig.yml rules; only a
+  // TypeScript checkout adds the canon, the structure checks and the length
+  // ratchet (astGrepDiff).
+  const ts = astGrepDiff(cwd, rung, isTs);
   const result: VerifyDiffResult = {
     ...ts,
     languages,
     unavailable: [],
-    counts: hasLanguage(languages, "typescript") ? { typescript: ts.violations.length } : {},
+    counts: isTs ? { typescript: ts.violations.length } : {},
   };
   if (hasLanguage(languages, "rust")) {
     let real = cwd;
@@ -170,21 +173,33 @@ export function runVerifyDiffCollect(
     const rust = rustDiffFindings(real, rung, verifyExcludeRe(cwd), mode);
     result.violations = [...result.violations, ...rust.findings];
     result.unavailable = rust.unavailable.map((reason) => ({ language: "rust" as const, reason }));
-    if (rust.unavailable.length === 0) result.counts.rust = rust.findings.length;
+    // Repo-rule findings of a non-TypeScript checkout count under rust.
+    if (rust.unavailable.length === 0)
+      result.counts.rust = rust.findings.length + (isTs ? 0 : ts.violations.length);
+    // In a Rust-only checkout the repo-rule scan looked at the same changed
+    // files as the Rust checks; count them once, not twice.
     result.filesScanned =
       result.filesScanned < 0 || rust.filesScanned < 0
         ? -1
-        : result.filesScanned + rust.filesScanned;
+        : isTs
+          ? result.filesScanned + rust.filesScanned
+          : Math.max(result.filesScanned, rust.filesScanned);
   }
   return result;
 }
 
-function typescriptDiff(
+function astGrepDiff(
   cwd: string,
   rung: Rung,
+  typescript: boolean,
 ): Pick<VerifyDiffResult, "rungLabel" | "filesScanned" | "violations"> {
+  // Every changed file, not just .ts/.tsx: a repo rule may be written for any language.
+  const plan = planFor(rung, typescript ? TS_PATHSPECS : []);
+  // A non-TypeScript checkout without its own sgconfig.yml has nothing for this
+  // scan to run; its languages' own checks report separately.
+  if (!typescript && repoOnlyConfigs(cwd).length === 0)
+    return { rungLabel: plan.rungLabel, filesScanned: 0, violations: [] };
   const severityArgs = severityRaiseArgs(cwd);
-  const plan = planFor(rung);
   const exclude = verifyExcludeRe(cwd);
   if (exclude !== undefined && plan.files !== undefined) {
     // changedFiles yields absolute paths; the exclude regex (donor precedent:
@@ -197,7 +212,7 @@ function typescriptDiff(
   if (plan.files !== undefined) plan.files = plan.files.filter((f) => !isRuleFixture(f));
   // Judged per file, so appended after the per-line `keep` filter: a size
   // finding sits at line 1, which is rarely an added line.
-  const sizeViolations = fileSlocFindings(cwd, plan.size, exclude);
+  const sizeViolations = typescript ? fileSlocFindings(cwd, plan.size, exclude) : [];
   if (plan.files !== undefined && plan.files.length === 0) {
     return { rungLabel: plan.rungLabel, filesScanned: 0, violations: sizeViolations };
   }
@@ -205,11 +220,12 @@ function typescriptDiff(
   // The same post-filters `verify` applies (collectVerifyFindings): the repo's
   // declared scopes, then the JSX-form `{/* ast-grep-ignore */}` directive.
   // Without them a JSX suppression that `verify` honours was gated here.
+  const configs = typescript ? ruleConfigs(cwd, rulesConfig) : repoOnlyConfigs(cwd);
   const violations = dropJsxSuppressed(
     dropScopeExempt(
       dedupeFindings([
-        ...ruleConfigs(cwd, rulesConfig).flatMap((c) => scanFindings(c, targets, severityArgs)),
-        ...structureFindings(targets),
+        ...configs.flatMap((c) => scanFindings(c, targets, severityArgs)),
+        ...(typescript ? structureFindings(targets) : []),
       ]),
       scopePatterns(cwd),
       scopeExemptRuleIds(),

@@ -11,7 +11,7 @@ import { ruleFixtureFilter, rulesConfig } from "./packagePaths.js";
 import { driftMessage, presetDrift } from "./presetDrift.js";
 import { type RunCollector, recordLanguageFindings, scopeOf } from "./record/record.js";
 import type { RunScope } from "./record/runRecord.js";
-import { dedupeFindings, repoCanonFallback, ruleConfigs } from "./repoRules.js";
+import { dedupeFindings, repoCanonFallback, repoOnlyConfigs, ruleConfigs } from "./repoRules.js";
 import {
   dropScopeExempt,
   ScreenScopeError,
@@ -29,16 +29,26 @@ export function collectVerifyFindings(
   targets: string[],
   severityArgs: string[] = [],
   cwd: string = process.cwd(),
+  typescript = true,
 ): Finding[] {
   // Canon first, then the repo's own sgconfig.yml when it has one — see
   // repoRules.ts for why both and not either alone. The repo config normally
   // lists the canon ruleDir too, so the overlap is deduped rather than
   // reported twice.
-  const findings = dedupeFindings([
-    ...ruleConfigs(cwd, rulesConfig).flatMap((c) => scanFindings(c, targets, severityArgs)),
-    ...textGrepFindings(targets),
-    ...structureFindings(targets),
-  ]);
+  //
+  // A checkout that is not TypeScript (`typescript = false`, a Rust-only repo)
+  // scans the repo's own config ALONE: the canon, the text greps and the
+  // structure checks are all TypeScript, but the repo's rules are written in
+  // whatever language the repo is, and are never skipped.
+  const findings = dedupeFindings(
+    typescript
+      ? [
+          ...ruleConfigs(cwd, rulesConfig).flatMap((c) => scanFindings(c, targets, severityArgs)),
+          ...textGrepFindings(targets),
+          ...structureFindings(targets),
+        ]
+      : repoOnlyConfigs(cwd).flatMap((c) => scanFindings(c, targets, severityArgs)),
+  );
   // Applied HERE rather than in `runVerify`, so verify-diff and the hooks get
   // the same scoping: a screen that is legal under `verify` must not be gated
   // by `verify-diff` on the same line.
@@ -126,7 +136,16 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
   const unavailable: { language: LanguageId; reason: string }[] = [];
   const counts: Partial<Record<LanguageId, number>> = {};
   try {
-    findings = typescript ? collectVerifyFindings(paths, severityRaiseArgs(process.cwd())) : [];
+    // Not a TypeScript checkout: only the repo's own sgconfig.yml rules run
+    // here (collectVerifyFindings), and they are counted under the language
+    // the checkout is written in, so Rust's count covers clippy AND repo rules.
+    findings = collectVerifyFindings(
+      paths,
+      severityRaiseArgs(process.cwd()),
+      process.cwd(),
+      typescript,
+    );
+    const repoRuleCount = findings.length;
     if (typescript) counts.typescript = findings.length;
     if (hasLanguage(languages, "rust")) {
       const rust = rustVerifyFindings(process.cwd(), "verify");
@@ -135,7 +154,8 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
       unavailable.push(
         ...rust.unavailable.map((reason) => ({ language: "rust" as const, reason })),
       );
-      if (rust.unavailable.length === 0) counts.rust = own.length;
+      if (rust.unavailable.length === 0)
+        counts.rust = own.length + (typescript ? 0 : repoRuleCount);
     }
     // The overrides inventory (overrides.ts) is `verify`-only: a missing
     // reason is a warning for the repo to see, not something the per-edit
@@ -170,10 +190,8 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
     }
     throw err;
   }
-  if (typescript) {
-    const note = canonFallbackNote(repoCanonFallback(process.cwd()));
-    if (note !== undefined) console.error(`guardrails verify: ${note}`);
-  }
+  const note = canonFallbackNote(repoCanonFallback(process.cwd()));
+  if (note !== undefined) console.error(`guardrails verify: ${note}`);
   const errors = findings.filter((f) => f.severity === "error").length;
   const warnings = findings.filter((f) => f.severity === "warning").length;
 

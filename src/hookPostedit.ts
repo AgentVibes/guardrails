@@ -6,7 +6,8 @@ import { AstGrepConfigError } from "./astGrep.js";
 import { type Finding, formatFinding } from "./findings.js";
 import { addedLines, gitRoot, resolveMergeBase } from "./gitDiff.js";
 import { rustPostedit } from "./lang/rust/rustHook.js";
-import { severityRaiseArgs } from "./severity.js";
+import { OverrideConfigError } from "./overrideDeclarations.js";
+import { SeverityConfigError, severityRaiseArgs } from "./severity.js";
 import { collectVerifyFindings } from "./verify.js";
 import { verifyExcludeRe } from "./verifyExclude.js";
 
@@ -56,14 +57,18 @@ function isTracked(root: string, file: string): boolean {
 }
 
 /** undefined = whole file (ladder rungs 1/2/4); a Set = rung 3's changed lines. */
-function changedLines(tool: string, file: string): Set<number> | undefined {
+function changedLines(
+  tool: string,
+  file: string,
+  pathspecs?: readonly string[],
+): Set<number> | undefined {
   if (tool === "Write") return undefined;
   const root = gitRoot(dirname(file));
   if (root === undefined) return undefined;
   if (!isTracked(root, file)) return undefined;
   const mb = resolveMergeBase(root);
   if (mb === undefined) return undefined;
-  return addedLines(root, mb, file);
+  return addedLines(root, mb, file, pathspecs);
 }
 
 /** Lines this working tree added vs HEAD — the newness test for structure tiering. */
@@ -91,12 +96,15 @@ export function runHookPostedit(): number {
   // ast-grep-ignore: silent-default-return -- a hook fires on deletes/renames too; a vanished file has nothing to scan and hooks must never fail the edit (donor hook-postedit.sh line `[ -f "$FILE" ] || exit 0`)
   if (!existsSync(file)) return 0;
   if (rust) {
+    // The repo's own sgconfig.yml rules apply to a .rs file as they do to a
+    // .ts one; clippy and those rules report together.
+    const own = repoRuleFindings(tool, file);
     return match(rustPostedit(tool, file))
       .with({ status: "skip" }, (res) => {
         if (res.note !== undefined) console.error(`guardrails hook-postedit: ${res.note}`);
-        return 0;
+        return emit(file, own, RUST_SUPPRESS);
       })
-      .with({ status: "findings" }, (res) => emit(file, res.findings, RUST_SUPPRESS))
+      .with({ status: "findings" }, (res) => emit(file, [...res.findings, ...own], RUST_SUPPRESS))
       .exhaustive();
   }
 
@@ -151,6 +159,32 @@ export function runHookPostedit(): number {
   }
 
   return emit(file, findings, SUPPRESS);
+}
+
+/**
+ * Findings from the repo's own sgconfig.yml on one non-TypeScript file, on the
+ * lines the edit changed (all of them when that cannot be computed). Like every
+ * hook defect, a config ast-grep cannot load is reported and never fails the
+ * edit; verify and verify-diff fail loudly on it.
+ */
+function repoRuleFindings(tool: string, file: string): Finding[] {
+  const root = gitRoot(dirname(file)) ?? dirname(file);
+  try {
+    if (verifyExcludeRe(root)?.test(relative(root, file)) === true) return [];
+    const found = collectVerifyFindings([file], severityRaiseArgs(root), root, false);
+    const lines = changedLines(tool, file, [file]);
+    return lines === undefined ? found : found.filter((f) => lines.has(f.line));
+  } catch (err) {
+    if (
+      err instanceof AstGrepConfigError ||
+      err instanceof SeverityConfigError ||
+      err instanceof OverrideConfigError
+    ) {
+      console.error(`guardrails hook-postedit: ${err.message}`);
+      return [];
+    }
+    throw err;
+  }
 }
 
 /** The hook's answer: block on error-tier findings, context for warnings, silence otherwise. */
