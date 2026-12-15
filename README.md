@@ -834,6 +834,19 @@ twice). Two directions matter and both are pinned by `pnpm test:repo-rules`:
 - A repo whose `sgconfig.yml` forgets the canon `ruleDir` does **not** lose the
   canon. The canon is always scanned; the repo's config is additive.
 
+The repo's own `sgconfig.yml` runs in **every language**, not only in TypeScript
+repositories. In a repository with no TypeScript (a Rust-only one, say) the canon
+is not scanned — it is a set of TypeScript rules — but the repo's own rules are:
+a `language: rust` rule at `severity: error` gates `verify`, `verify-diff`,
+`hook-stop` and `hook-postedit` on an edited `.rs` file, and a warning-severity
+one reports without gating. Dedupe, `[verify] exclude`, scopes and the exit codes
+are the same as for TypeScript. In the run record the findings of those rules are
+counted under `rust` together with clippy's; in a mixed repository they stay
+under `typescript`, as before. `pnpm test:repo-rules-any-language` pins this on a
+real Cargo crate. Before this change such a repository exited 0 on code its own
+error-severity rules flagged, while `guardrails doctor` listed the rules as if
+they ran.
+
 A repo `sgconfig.yml` that ast-grep cannot load (unreadable `ruleDir`, unparsable
 YAML) exits 2 with ast-grep's own reason. It never reads as "no findings" — a
 rule set that failed to load reports exactly what a rule set with nothing to find

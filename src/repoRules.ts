@@ -50,9 +50,26 @@ export function repoRuleConfig(cwd: string): string | undefined {
 export function ruleConfigs(cwd: string, canon: string): string[] {
   const repo = repoRuleConfig(cwd);
   if (repo === undefined) return [canon];
+  return [canon, ...repoConfigToScan(cwd, repo)];
+}
+
+/**
+ * The configs to scan in a checkout that is NOT TypeScript (a Rust-only repo):
+ * the repo's own `sgconfig.yml` alone, or none when it has none. The canon is
+ * a set of TypeScript rules, so it has nothing to say about such a repo; but
+ * the repo's own rules (`language: rust`, say) are exactly what its
+ * `sgconfig.yml` was written for, and `guardrails doctor` lists them, so
+ * skipping them would be the silent gap this module exists to close.
+ */
+export function repoOnlyConfigs(cwd: string): string[] {
+  const repo = repoRuleConfig(cwd);
+  return repo === undefined ? [] : repoConfigToScan(cwd, repo);
+}
+
+function repoConfigToScan(cwd: string, repo: string): string[] {
   return match(canonFallback(cwd, repo))
-    .with({ kind: "none" }, () => [canon, repo])
-    .with({ kind: "used" }, (f) => [canon, f.config])
+    .with({ kind: "none" }, () => [repo])
+    .with({ kind: "used" }, (f) => [f.config])
     .exhaustive();
 }
 

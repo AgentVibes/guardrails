@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.4.8 (2026-12-15)
+
+- **Repo-local `sgconfig.yml` rules now run in every language, not only TypeScript.**
+  `guardrails verify` and `verify-diff` skipped the repo's own ast-grep rules in a
+  repository with no TypeScript (a Rust-only one), so a `language: rust` rule at error
+  severity reported nothing and the run exited 0, while `doctor` listed the rule as
+  active. Such a repository is now scanned with its own `sgconfig.yml` alone (the
+  canon is TypeScript, so it is not added); `verify-diff` looks at every changed file,
+  not only `.ts`/`.tsx`; `hook-postedit` applies the repo rules to an edited `.rs`
+  file together with clippy. Their findings count under `rust` in the run record.
+  TypeScript and mixed repositories behave as before: the canon is never dropped.
+  New test: `pnpm test:repo-rules-any-language`.
 
 ## 0.4.7 (2026-12-09)
 
