@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.8 (2026-12-15)
 
 - **Repo-local `sgconfig.yml` rules now run in every language, not only TypeScript.**
   `guardrails verify` and `verify-diff` skipped the repo's own ast-grep rules in a
