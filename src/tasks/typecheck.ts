@@ -10,6 +10,8 @@ import {
 } from "./resolveBinary.js";
 import type { TaskProvider } from "./types.js";
 
+const PLAIN_HINT = "typescript@^7.1.2";
+// Only for a repo with a tool that still needs the classic JS API, which 7.1 does not ship.
 const SPLIT_HINT =
   'typescript: "npm:@typescript/typescript6@^6.0.2" plus @typescript/native: "npm:typescript@^7.0.2"';
 
@@ -65,7 +67,7 @@ export const tscProvider: TaskProvider = {
   id: "tsc",
   verb: "typecheck",
   binary: "tsc",
-  installHint: `pnpm add -D typescript@^7.0.2 (or the split: ${SPLIT_HINT})`,
+  installHint: `pnpm add -D ${PLAIN_HINT}`,
   detect: (root) => {
     if (!isTypescriptProject(root)) {
       return { applicable: false, reason: "no TypeScript project or tsconfig.json" };
@@ -87,7 +89,7 @@ export const tscProvider: TaskProvider = {
   warning: (root) => {
     const { version, major } = typescriptVersionInfo(root);
     if (major !== undefined && major < 7) {
-      return `guardrails typecheck: warning — typescript ${version} is JS-based; upgrade to typescript >= 7 (7.0.2+), or keep API users on 6 with the split (${SPLIT_HINT}), or use @typescript/native-preview (tsgo), for native speed`;
+      return `guardrails typecheck: warning — typescript ${version} is JS-based; upgrade to ${PLAIN_HINT} for native speed; while a tool still needs the JS API, use the split (${SPLIT_HINT})`;
     }
     return undefined;
   },

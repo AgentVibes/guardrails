@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.9 (2026-12-21)
+
+- **TypeScript 7.1: plain `typescript ^7.1.2` is now the recommendation.**
+  `guardrails typecheck` recommends it and still accepts the split without a warning.
+  `doctor` says the split can go once the repo's tools support 7.1 and names the
+  lowest versions (tsdown 0.23.2, next 16.3.0, expo 56, dependency-cruiser 18.8.0;
+  none for typescript-eslint and openapi-typescript). guardrails itself uses plain 7.1.2.
+- **New `doctor` error:** `typescript` >= 7 with `dependency-cruiser` < 18.8.0 exits 1,
+  because that check passes without checking anything.
+  New test: `pnpm test:typescript-checks`.
+
 ## 0.4.8 (2026-12-15)
 
 - **Repo-local `sgconfig.yml` rules now run in every language, not only TypeScript.**

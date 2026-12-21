@@ -167,7 +167,7 @@ function detectionCases(): void {
     const r5 = resolvedProvider("typecheck", ts5);
     check(
       "typecheck typescript < 7 runs tsc with upgrade warning",
-      r5.id === "tsc" && typeof r5.warning === "string" && r5.warning.includes("typescript >= 7"),
+      r5.id === "tsc" && typeof r5.warning === "string" && r5.warning.includes("typescript@^7.1.2"),
       JSON.stringify(r5),
     );
     const rSplit = resolvedProvider("typecheck", tsSplit);
@@ -179,8 +179,10 @@ function detectionCases(): void {
       JSON.stringify(rSplit),
     );
     check(
-      "typecheck legacy warning recommends the split",
-      typeof r5.warning === "string" && r5.warning.includes("@typescript/typescript6"),
+      "typecheck legacy warning recommends plain 7.1.2 first, the split as fallback",
+      typeof r5.warning === "string" &&
+        r5.warning.indexOf("typescript@^7.1.2") >= 0 &&
+        r5.warning.indexOf("typescript@^7.1.2") < r5.warning.indexOf("@typescript/typescript6"),
       JSON.stringify(r5),
     );
     const rFlag = resolvedProvider("typecheck", ts7, ["-p", "tsconfig.build.json"]);

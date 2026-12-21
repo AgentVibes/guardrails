@@ -25,8 +25,8 @@
       "packagePrefixes": [],
       "commands": [],
       "maxMajorExclusive": 7,
-      "replacement": "typescript >= 7 (or @typescript/native-preview)",
-      "why": "typescript < 7 runs on JS; TypeScript 7 (tsgo) is native Go"
+      "replacement": "typescript ^7.1.2",
+      "why": "typescript < 7 runs on JS; TypeScript 7 (tsgo) is native Go. A tool that still needs the JS API keeps the @typescript/typescript6 + @typescript/native split"
     },
     {
       "id": "webpack",
