@@ -22,6 +22,7 @@ import { declaredRuleDirs } from "./repoRules.js";
 import { hasNativeTypescriptSplit, readRootPackage } from "./tasks/resolveBinary.js";
 import { scanToolchain, ToolchainConfigError, type ToolchainReport } from "./toolchain.js";
 import { pinnedVersion, tryResolveTool } from "./toolResolve.js";
+import { silentDepcruise, TS_SPLIT_NOTE } from "./typescriptChecks.js";
 import { detectWiring, type WiringReport } from "./wiring.js";
 
 interface ToolReport {
@@ -104,9 +105,6 @@ function discoverConfigs(cwd: string): Record<string, string> {
   }
   return found;
 }
-
-const TS_SPLIT_NOTE =
-  "tsc7 split (typescript -> @typescript/typescript6, tsc from @typescript/native). Temporary: remove once TypeScript 7.1 is stable and the API users (tsdown dts, Next, Expo, typescript-eslint, dependency-cruiser) work on it.";
 
 function typescriptSplitNote(root: string): { present: true; note: string } | { present: false } {
   const allDeps = readRootPackage(root)?.allDeps;
@@ -201,6 +199,9 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     },
     rulesetSha: rulesetSha(),
     typescriptSplit: typescript ? typescriptSplitNote(root) : { present: false as const },
+    // A check that passes without checking anything: always an error, whatever
+    // [toolchain] says.
+    silentDepcruise: { findings: silentDepcruise(root) },
     configDiscovery: discoverConfigs(root),
     // Preset drift: reported and gated in every repo, the same
     // rule `verify` applies.
@@ -232,6 +233,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     printLanguages(languages);
     console.log(`ruleset    sha256:${result.rulesetSha.slice(0, 16)}…`);
     if (result.typescriptSplit.present) console.log(`typescript    ${result.typescriptSplit.note}`);
+    for (const f of result.silentDepcruise.findings) console.log(`ERROR         ${f.detail}`);
     console.log(`config discovery in ${root}:`);
     for (const [k, v] of Object.entries(result.configDiscovery)) {
       console.log(`  ${k.padEnd(28)} ${v}`);
@@ -260,6 +262,10 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     .exhaustive();
   if (drifted && !json)
     console.error(`guardrails doctor: ${driftMessage(result.presetDrift.findings)}`);
+  const depcruiseSilent = result.silentDepcruise.findings.length > 0;
+  if (depcruiseSilent && !json) {
+    console.error("guardrails doctor: ERROR — dependency-cruiser checks nothing (see above)");
+  }
   if (toolchainFailed && !json) {
     const summary = match(toolchain)
       .with({ status: "unreadable" }, (t) => t.error)
@@ -274,7 +280,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
       .exhaustive();
     console.error(`guardrails doctor: toolchain error — ${summary}`);
   }
-  return allFound && !drifted && !toolchainFailed ? 0 : 1;
+  return allFound && !drifted && !toolchainFailed && !depcruiseSilent ? 0 : 1;
 }
 
 function printLanguages(read: LanguagesRead): void {

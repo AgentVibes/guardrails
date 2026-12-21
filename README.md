@@ -874,7 +874,7 @@ config key if the active binary is missing.
 |---|---|---|
 | `build` | `next build --turbopack`, `vite build`, `tsdown` (when `exports`/`main` present), `cargo build` (Rust) | `[build] command` / `[tasks.build]` |
 | `lint` | `biome check .` + `guardrails verify-diff` + `guardrails doctor` | `oxlint` (when `.oxlintrc.json` without `biome.json`, or configured) |
-| `typecheck` | `tsc --noEmit` (`typescript >= 7`), `tsgo --noEmit` (`@typescript/native-preview`), `tsc --noEmit` (`typescript < 7`, prints upgrade warning), `cargo check` (Rust) | `tsc`, `tsgo`, `cargo` |
+| `typecheck` | `tsc --noEmit` (`typescript >= 7`, plain or through the split; recommended: `typescript ^7.1.2`), `tsgo --noEmit` (`@typescript/native-preview`), `tsc --noEmit` (`typescript < 7`, prints upgrade warning), `cargo check` (Rust) | `tsc`, `tsgo`, `cargo` |
 | `test` | `vitest run`, `bun test`, `node --test`, `cargo nextest run` / `cargo test` (Rust) | `vitest`, `bun`, `node`, `cargo-nextest`, `cargo-test` |
 | `format` | `biome format --write .` | `dprint` (`dprint fmt`) |
 | `run` | `node` (native type stripping on `>= 22.18` / `>= 23.6`), else `bun` | `node`, `bun` |
@@ -895,6 +895,28 @@ command = "pnpm --filter web build"
 command = "tsc -p tsconfig.build.json"
 ```
 
+## TypeScript 7.1
+
+Use plain `typescript: ^7.1.2`. TypeScript 7.1 has no classic JS API, so a repo
+with a tool that needs it keeps the split
+(`typescript: npm:@typescript/typescript6@^6.0.2` plus
+`@typescript/native: npm:typescript@^7.0.2`). `typecheck` accepts both.
+`doctor` notes the split and what has to be true before it can go:
+
+| tool | lowest version that works on 7.1 |
+|---|---|
+| `tsdown` | 0.23.2 |
+| `next` | 16.3.0 |
+| `expo` | 56 |
+| `dependency-cruiser` | 18.8.0 |
+| `typescript-eslint`, `openapi-typescript` | none yet |
+
+Your own code that imports `typescript` needs the split too.
+
+`doctor` also reports an **error** (exit 1) when `typescript` resolves to 7 or
+later next to `dependency-cruiser` below 18.8.0: that check exits 0 without
+checking anything. `[toolchain]` settings do not silence it.
+
 ## Toolchain speed
 
 `guardrails doctor` (and `doctor --json`) scans every tracked `package.json`
@@ -909,7 +931,7 @@ command = "tsc -p tsconfig.build.json"
 |---|---|
 | `eslint`, `@typescript-eslint/*` | `oxlint` or `biome` |
 | `prettier` | `biome` |
-| `typescript` (`< 7`, without `@typescript/native-preview`) | `typescript >= 7` (or `@typescript/native-preview`) |
+| `typescript` (`< 7`, without `@typescript/native-preview` or the split) | `typescript ^7.1.2` |
 | `webpack` | `rspack` or `rolldown` |
 | `@babel/core`, `babel-loader`, `babel-jest` | `swc` or `oxc` |
 | `terser` | `oxc` or `swc` |

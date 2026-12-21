@@ -155,7 +155,7 @@ function walkPackageJsons(root: string): string[] {
   return out.sort();
 }
 
-function trackedPackageJsons(root: string): string[] {
+export function trackedPackageJsons(root: string): string[] {
   const res = spawnSync("git", ["-C", root, "ls-files", "-z"], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -183,7 +183,7 @@ interface ParsedPkg {
   scripts: Record<string, string>;
 }
 
-function readPackageJson(absPath: string): ParsedPkg | undefined {
+export function readPackageJson(absPath: string): ParsedPkg | undefined {
   try {
     const raw = JSON.parse(readFileSync(absPath, "utf8")) as {
       dependencies?: unknown;
