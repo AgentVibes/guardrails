@@ -12,6 +12,10 @@ import { forEachChild, isKind, type NodeOf, type ParsedFile, parseFile } from ".
 // Always a warning: a model can be one cohesive thing at 260 lines, so this is a
 // prompt to look, and it never fails a run. `[severity]` cannot raise it either,
 // because that table takes only ids from `rules/`.
+//
+// Measured 2026-12-22 on four apps that run guardrails (A: 355 .tsx files,
+// B: 682, C: 184, D: 164): A 5 models,
+// B 17, C 1, D 2.
 
 export const MODEL_RULE = "mobx-model-too-large";
 

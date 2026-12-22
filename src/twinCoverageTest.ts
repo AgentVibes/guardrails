@@ -105,6 +105,16 @@ const EXCEPTIONS: Record<string, Exception> = {
     kind: "impossible",
     why: "asks whether a COMPONENT reading a store is wrapped in `observer()`; a .ts module is not a component",
   },
+  "observer-early-deref": {
+    only: "tsx",
+    kind: "impossible",
+    why: "matches a `jsx_attribute`; there are none in .ts",
+  },
+  "observer-plain-props": {
+    only: "tsx",
+    kind: "impossible",
+    why: "asks what props an `observer()` COMPONENT takes; a .ts module is not a component",
+  },
   "mobx-effect-observable-dep": {
     only: "tsx",
     kind: "impossible",

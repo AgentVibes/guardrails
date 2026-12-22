@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Node, Program } from "oxc-parser";
-import { scan } from "./astGrep.js";
+import { type AstGrepRow, scan } from "./astGrep.js";
+import { componentFilesByDir } from "./componentDirFanout.js";
 import { dropGitignored, EXCLUDED_FILE, importDecls, slocOf } from "./fileSloc.js";
 import { collectFiles } from "./fileWalk.js";
 import type {
@@ -9,7 +10,9 @@ import type {
   FileMetrics,
   HookCounts,
   StoreMetrics,
+  StructureMetrics,
 } from "./metricsTypes.js";
+import { MODEL_RULE } from "./mobxModelSize.js";
 import {
   calleeName,
   forEachChild,
@@ -20,6 +23,7 @@ import {
 } from "./oxcAst.js";
 import { rulesConfig, structureConfig } from "./packagePaths.js";
 import { classifyLines, codeLinesInRange } from "./sourceLines.js";
+import { findingsFromMarkers } from "./structure.js";
 
 const HOOK_NAMES = ["useState", "useEffect", "useMemo", "useCallback", "useRef"] as const;
 
@@ -33,7 +37,9 @@ export interface CollectedMetrics {
   components: ComponentMetrics[];
   files: FileMetrics[];
   store: StoreMetrics;
+  structure: StructureMetrics;
   inlineMapRowCount: number;
+  observerPlainPropsCount: number;
 }
 
 const FUNCTION_KINDS = [
@@ -227,6 +233,23 @@ function collectStoreMetrics(program: Program, store: StoreMetrics): void {
   visit(program);
 }
 
+/** `rows` is a scan with the structure config. */
+function structureMetrics(rows: AstGrepRow[], decls: AstGrepRow[]): StructureMetrics {
+  const findings = findingsFromMarkers(rows);
+  const count = (rule: string): number => findings.filter((f) => f.rule === rule).length;
+  return {
+    reactMultiComponent: count("react-multi-component"),
+    reactComponentTooLong: findings.filter(
+      (f) => f.rule === "react-component-too-long" && f.severity === "error",
+    ).length,
+    mobxModelTooLarge: count(MODEL_RULE),
+    maxComponentsPerDir: Math.max(
+      0,
+      ...[...componentFilesByDir(decls).values()].map((f) => f.length),
+    ),
+  };
+}
+
 export function collectMetrics(targets: string[]): CollectedMetrics {
   const allFiles = dropGitignored(
     collectFiles(targets, [".ts", ".tsx", ".jsx"]).filter((f) => !EXCLUDED_FILE.test(f)),
@@ -234,9 +257,8 @@ export function collectMetrics(targets: string[]): CollectedMetrics {
 
   // Component spans come from the same ast-grep marker rule the structure
   // check uses — one definition of "a component" across the whole toolkit.
-  const decls = scan(structureConfig, targets).filter(
-    (r) => r.ruleId === "component-decl" && !EXCLUDED_FILE.test(r.file),
-  );
+  const markers = scan(structureConfig, targets).filter((r) => !EXCLUDED_FILE.test(r.file));
+  const decls = markers.filter((r) => r.ruleId === "component-decl");
   const declsByFile = new Map<string, typeof decls>();
   for (const d of decls) {
     const list = declsByFile.get(d.file) ?? [];
@@ -310,5 +332,12 @@ export function collectMetrics(targets: string[]): CollectedMetrics {
     });
   }
 
-  return { components, files, store, inlineMapRowCount };
+  return {
+    components,
+    files,
+    store,
+    structure: structureMetrics(markers, decls),
+    inlineMapRowCount,
+    observerPlainPropsCount: ruleCount("observer-plain-props"),
+  };
 }

@@ -24,6 +24,11 @@ export const GATED_KEYS: (keyof GatedMetrics)[] = [
   "newMapInStore",
   "reactionsTotal",
   "loadingBooleanShapes",
+  "observerPlainPropsCount",
+  "reactMultiComponent",
+  "reactComponentTooLong",
+  "mobxModelTooLarge",
+  "maxComponentsPerDir",
 ];
 
 export interface Regression {

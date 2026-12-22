@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Small MobX models, passed whole to small components.
+
+- **New warning `observer-plain-props`:** an `observer(…)` component whose props type,
+  written in place, has fields of plain values and no model. Its parent reads the fields,
+  so the parent re-renders and the `observer` has nothing to observe.
+- **New warning `observer-early-deref`:** `<Title text={model.title} />` inside an
+  observer. Pass the model and read the field in the child. Actions (`onX`), small models
+  passed as `…Model`, and components imported from a package are not reported.
+- **New warning `component-dir-fanout`:** more than 25 component files directly in one
+  folder. Part of the structure check. New test: `pnpm test:component-dir`.
+- **`metrics --check` gates five more counts:** `observerPlainPropsCount`,
+  `reactMultiComponent`, `reactComponentTooLong` (errors only), `mobxModelTooLarge` and
+  `maxComponentsPerDir`.
+- **On upgrade:** nothing fails. The three rules are warnings, and a baseline without the
+  new counts gets a notice until `guardrails metrics --update-baseline` adopts them.
+
 ## 0.5.2 (2026-12-22)
 
 - **`verify --sarif` also reports the findings a comment hides.** They come after the

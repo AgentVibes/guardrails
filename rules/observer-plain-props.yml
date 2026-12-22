@@ -1,0 +1,113 @@
+# ── an observer that takes values instead of a model ───────────────────
+#
+# `observer(function Badge(props: { title: string; busy: boolean }) …)` has
+# nothing to observe: its parent read both fields, so the parent re-renders on
+# every change, and this component only because the parent did.
+#
+# Fires on a props type written in place that has a field of plain values
+# (string, number, boolean, a literal, or a union or array of those) and no
+# model beside it. A model is a prop named `model` or `store`, or one whose type
+# is named `…Model`, `…Store` or `…VM`. With a model there, a `testID` or an entity id
+# next to it is normal, and the component does observe something. So does one that
+# takes only an id and reads a store itself (`useRootStore()`, `rootStore.x`): any
+# name ending in `store` or `Store` in the function keeps the rule silent.
+#
+# Not seen, on purpose: a named props type (`props: BadgeProps`), whose fields
+# are elsewhere, and a field of any other named type (`row: RowData`), which
+# may be an observable object. So a component that takes such an object AND a
+# plain value is reported although the object may be its model; name the type
+# `…Model`, or suppress with the reason.
+#
+# Measured 2026-12-22 on four apps that run guardrails (A: 355 .tsx files,
+# B: 682, C: 184, D: 164): A 49, B 20, C 15, D 13 sites. Too many
+# to fix at once and not all of them wrong, so a warning, plus the ratchet
+# `observerPlainPropsCount` in `guardrails metrics --check`.
+id: observer-plain-props
+language: tsx
+severity: warning
+ignores:
+  - '**/*.test.tsx'
+  - '**/*.spec.tsx'
+  - '**/__tests__/**'
+  - '**/showcase/**'
+  - '**/*.stories.tsx'
+utils:
+  plain-type:
+    any:
+      - kind: predefined_type
+        regex: '^(string|number|boolean|bigint)$'
+      - kind: literal_type
+      - kind: union_type
+        has:
+          matches: plain-type
+      - kind: array_type
+        has:
+          matches: plain-type
+      - kind: readonly_type
+        has:
+          matches: plain-type
+      - kind: parenthesized_type
+        has:
+          matches: plain-type
+  data-field:
+    kind: property_signature
+    has:
+      field: type
+      has:
+        matches: plain-type
+  model-field:
+    kind: property_signature
+    any:
+      - has:
+          field: name
+          regex: '^(model|store)$'
+      - has:
+          field: type
+          has:
+            stopBy: end
+            kind: type_identifier
+            regex: '(Model|Store|VM)$'
+message: |
+  An `observer` component that takes plain values and no model. The parent had
+  to read those fields, so the parent re-renders on every change and this
+  `observer` has nothing to observe.
+  Pass the small MobX model and read its fields here:
+    observer(function Badge(props: { title: string; busy: boolean }) …)
+    → observer(function Badge({ model }: { model: BadgeModel }) …)
+  If the only model at hand is a huge one, split it by meaning first.
+  A component that really draws constants needs no `observer`: drop the wrap.
+  Suppress on the line above with the reason:
+    // ast-grep-ignore: observer-plain-props -- <why>
+  See the mobx-components skill.
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        regex: '^observer$'
+    - has:
+        field: arguments
+        has:
+          any:
+            - kind: arrow_function
+            - kind: function_expression
+          not:
+            has:
+              stopBy: end
+              kind: identifier
+              regex: '(^s|S)tore$'
+          has:
+            field: parameters
+            has:
+              nthChild: 1
+              kind: required_parameter
+              has:
+                field: type
+                has:
+                  kind: object_type
+                  all:
+                    - has:
+                        matches: data-field
+                    - not:
+                        has:
+                          matches: model-field

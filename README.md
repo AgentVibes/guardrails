@@ -46,7 +46,7 @@ All subcommands accept `--json`.
 
 | command | what | exit |
 |---|---|---|
-| `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, warning); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)). `--sarif FILE` also writes the run as [SARIF](#sarif) | 1 on any error-tier finding, else 2 when a check could not run |
+| `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, folder with more than 25 component files, warnings); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)). `--sarif FILE` also writes the run as [SARIF](#sarif) | 1 on any error-tier finding, else 2 when a check could not run |
 | `guardrails verify-diff [--base R]` | ratchet: error-tier findings on lines your diff ADDED vs merge-base; falls back to whole-file, then whole-tree — never to silence; also judges every file the diff grew against the [per-file length ratchet](#per-file-length-ratchet) | 1 on new findings only, else 2 when a check could not run |
 | `guardrails pack [names]` | checks built npm packages as another project gets them ([npm packages](#npm-packages)); `--release` also fails when the version is already published | 1 on any finding, 2 when a check could not run |
 | `guardrails doctor` | languages, tool versions + resolution route (cargo, clippy, rustfmt for Rust), ruleset SHA, config discovery, [wiring](#wiring) | 1 if a tool an enabled language needs is missing |
@@ -89,8 +89,19 @@ in the remote's URL are left out. Add the file to `.gitignore`.
 
 Gated (ratchet, lower = better): p90 component_loc, useState density,
 inline-map-row count, p90 context-cost, runInAction count, async-in-store,
-new-Map-in-store, reactions total, loading-boolean shapes. Everything else is
-observe-only.
+new-Map-in-store, reactions total, loading-boolean shapes, and the counts below.
+Everything else is observe-only.
+
+| gated count | what it counts |
+|---|---|
+| `observerPlainPropsCount` | `observer-plain-props` findings |
+| `reactMultiComponent` | `react-multi-component` findings |
+| `reactComponentTooLong` | `react-component-too-long` errors (over 120 lines), not its warnings |
+| `mobxModelTooLarge` | `mobx-model-too-large` findings |
+| `maxComponentsPerDir` | component files directly in the fullest folder |
+
+`verify-diff` stops new findings; these make the old ones go down too. A baseline
+from before they existed stays green until `--update-baseline` adopts them.
 
 Counter provenance: runInAction / async-in-store / new-Map-in-store /
 inline-map-row are finding counts of the canon rules (`store-no-runinaction`,
@@ -795,8 +806,11 @@ sqlite3 ~/.local/state/agentvibes/guardrails.sqlite \
   `react-component-too-long` / `react-component-needs-folder` findings, and
   `mobx-model-decl` (+ its tsx twin) into `mobx-model-too-large`: a class that
   calls `make(Auto)Observable` with more than 250 lines or more than 12 getters.
-  That one is always a warning: it never fails `verify` or `verify-diff`, and
-  `[severity]` cannot raise it.
+  More than 25 files with a `component-decl` directly in one folder become
+  `component-dir-fanout`, reported once on the first of them. These two are always
+  warnings: they never fail `verify` or `verify-diff`, and `[severity]` cannot
+  raise them. `component-dir-fanout` has no suppression comment, because it is
+  about a folder and not a line, and a run over single files does not report it.
 - `candidates/` — triaged in wave 2. Three source-app R-rules were promoted into
   `rules/`; the eight that remain are repo-local by decision, with the reason
   for each recorded in `candidates/README.md`. Still loaded nowhere.

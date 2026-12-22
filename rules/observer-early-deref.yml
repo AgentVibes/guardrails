@@ -1,0 +1,99 @@
+# ── a field read one component too early ───────────────────────────────
+#
+# `<Title text={model.title} />` inside an observer: the PARENT reads the field,
+# so a new title re-renders the parent and everything in it. With
+# `<Title model={model} />` only the title does ("late dereferencing").
+#
+# Only `model.x`, `store.x`, `props.model.x` and `props.store.x` as the whole
+# attribute value are recognised, one level deep. Silent by design:
+#   - `onX={model.save}`: an action, not a value that changes;
+#   - an attribute named `model`, `store`, `…Model` or `…Store`: a small model
+#     handed down is what this rule asks for;
+#   - a component imported from a package (`import { Input } from "some-kit"`):
+#     a kit control cannot take the app's model, so `value={model.draft}` is the
+#     right way to feed it. An import that starts with `.`, `@/`, `~/` or `#` is
+#     the app's own;
+#   - plain elements (`<input value={model.draft} />`).
+#
+# Whether the field itself is a small model (`task={model.task}`) cannot be seen
+# in the syntax. Those are reported too, which is why this is a warning.
+#
+# Measured 2026-12-22 on four apps that run guardrails (A: 355 .tsx files,
+# B: 682, C: 184, D: 164): A 10, B 15, C 0, D 0 sites. Without
+# the exception for packages A had 29, most of them form controls.
+id: observer-early-deref
+language: tsx
+severity: warning
+ignores:
+  - '**/*.test.tsx'
+  - '**/*.spec.tsx'
+  - '**/__tests__/**'
+  - '**/showcase/**'
+  - '**/*.stories.tsx'
+message: |
+  An observer reads a model's field only to pass it to another component. The
+  parent now tracks that field, so the parent and everything in it re-render when
+  it changes.
+  Pass the model and read the field in the child, which must be an `observer`:
+    <Title text={model.title} />  →  <Title model={model} />
+  Doesn't apply when the field is itself a small MobX model: passing that down is
+  right. Name the prop `model` or `…Model`, or suppress with the reason:
+    {/* ast-grep-ignore: observer-early-deref -- <why> */}
+  See the mobx-components skill.
+rule:
+  all:
+    - kind: jsx_attribute
+    - has:
+        nthChild: 1
+        not:
+          regex: '^(on[A-Z].*|key|ref|model|store|.*(Model|Store))$'
+    - has:
+        kind: jsx_expression
+        has:
+          kind: member_expression
+          has:
+            field: object
+            regex: '^(props\.)?(model|store)$'
+    - inside:
+        any:
+          - kind: jsx_self_closing_element
+          - kind: jsx_opening_element
+        has:
+          field: name
+          regex: '^[A-Z]'
+    - inside:
+        stopBy: end
+        kind: call_expression
+        has:
+          field: function
+          regex: '^observer$'
+    - inside:
+        all:
+          - any:
+              - kind: jsx_self_closing_element
+              - kind: jsx_opening_element
+          - has:
+              field: name
+              any:
+                - all:
+                    - kind: identifier
+                    - pattern: $TAG
+                - kind: member_expression
+                  has:
+                    field: object
+                    pattern: $TAG
+          - not:
+              inside:
+                stopBy: end
+                kind: program
+                has:
+                  all:
+                    - kind: import_statement
+                    - has:
+                        field: source
+                        not:
+                          regex: '^.(\.|@/|~/|#)'
+                    - has:
+                        stopBy: end
+                        kind: identifier
+                        pattern: $TAG

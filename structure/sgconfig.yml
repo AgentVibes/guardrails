@@ -1,8 +1,8 @@
 # ast-grep config for the React structure check (guardrails verify / verify-diff).
 # Separate from ../sgconfig.yml on purpose: this dir holds marker rules, not
 # reportable findings — the reportable findings (react-multi-component,
-# react-component-too-long, react-component-needs-folder, and
-# mobx-model-too-large from the mobx-model-decl pair) are synthesised by the CLI
+# react-component-too-long, react-component-needs-folder,
+# component-dir-fanout, and mobx-model-too-large from the mobx-model-decl pair) are synthesised by the CLI
 # from the markers' per-file counts and line spans.
 ruleDirs:
   - rules

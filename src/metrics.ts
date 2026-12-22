@@ -68,7 +68,7 @@ function printReport(metrics: ProjectMetrics): void {
     `guardrails metrics — ${observed.componentCount} component(s) in ${observed.fileCount} file(s)`,
   );
   console.log("gated (ratchet set, lower = better):");
-  for (const key of GATED_KEYS) console.log(`  ${key.padEnd(22)} ${gated[key]}`);
+  for (const key of GATED_KEYS) console.log(`  ${key.padEnd(23)} ${gated[key]}`);
   console.log("observed:");
   console.log(
     `  component_loc p50/p90/max   ${observed.p50ComponentLoc}/${gated.p90ComponentLoc}/${observed.maxComponentLoc}  (${observed.pctComponentsLe80}% ≤80)`,
@@ -271,7 +271,7 @@ function runMetricsInner(opts: MetricsOptions): number {
     if (regressions.length > 0) {
       console.log("guardrails metrics --check: RATCHET VIOLATION — gated metrics regressed:");
       for (const r of regressions) {
-        console.log(`  ${r.metric.padEnd(22)} baseline ${r.baseline} → current ${r.current}`);
+        console.log(`  ${r.metric.padEnd(23)} baseline ${r.baseline} → current ${r.current}`);
       }
     }
     if (fileSloc.length > 0) {

@@ -117,6 +117,89 @@ export const Two = () => {
   return expectStatus("--check after worsening the adopted metric", metrics(dir, ["--check"]), 1);
 }
 
+const lines = (n: number): string =>
+  Array.from({ length: n }, (_, i) => `  const v${i} = ${i};`).join("\n");
+
+/** For each count of canon findings: files that raise it by one, and the value it must have. */
+const WORSE: Record<string, { files: Record<string, string>; value: number }> = {
+  observerPlainPropsCount: {
+    files: {
+      "Badge.tsx": "export const Badge = observer((p: { title: string }) => <b>{p.title}</b>);\n",
+    },
+    value: 1,
+  },
+  reactMultiComponent: {
+    files: {
+      "Pair.tsx": "export const One = () => <p>1</p>;\nexport const Two = () => <p>2</p>;\n",
+    },
+    value: 1,
+  },
+  reactComponentTooLong: {
+    files: {
+      "Long.tsx": `export const Long = () => {\n${lines(120)}\n  return <p />;\n};\n`,
+      // Over 90 lines and under 120 is a warning, and is not counted.
+      "Longish.tsx": `export const Longish = () => {\n${lines(95)}\n  return <p />;\n};\n`,
+    },
+    value: 1,
+  },
+  mobxModelTooLarge: {
+    files: {
+      "model.ts": `export class M {\n  constructor() { makeAutoObservable(this); }\n${Array.from({ length: 13 }, (_, i) => `  get g${i}() { return ${i}; }`).join("\n")}\n}\n`,
+    },
+    value: 1,
+  },
+  // Three files in the fullest folder, no limit involved: the ratchet holds any folder's growth.
+  maxComponentsPerDir: {
+    files: { "A.tsx": GOOD_COMPONENT, "B.tsx": GOOD_COMPONENT },
+    value: 3,
+  },
+};
+
+interface CheckReport {
+  regressions: { metric: string; current: number }[];
+  notYetGated: string[];
+}
+
+/**
+ * Each count goes red on its own when one more finding appears, and a baseline
+ * from before the counts existed stays green.
+ */
+function findingCountCycle(): boolean {
+  for (const [metric, { files, value }] of Object.entries(WORSE)) {
+    const dir = mkdtempSync(join(tmpdir(), "guardrails-metrics-count-"));
+    try {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(join(dir, "src", "Row.tsx"), GOOD_COMPONENT);
+      if (!expectStatus(`${metric}: create`, metrics(dir, ["--update-baseline"]), 0)) return false;
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, "src", name), text);
+
+      const red = metrics(dir, ["--check", "--json"]);
+      if (!expectStatus(`${metric}: --check after worsening`, red, 1)) return false;
+      const { regressions } = JSON.parse(red.out) as CheckReport;
+      if (regressions.find((r) => r.metric === metric)?.current !== value) {
+        console.error(`FAIL metrics-cycle: ${metric} should be ${value}\n${red.out}`);
+        return false;
+      }
+
+      const path = join(dir, ".guardrails", "metrics.json");
+      metrics(dir, ["--update-baseline", "--force"]);
+      const old = JSON.parse(readFileSync(path, "utf8")) as { gated: Record<string, number> };
+      for (const key of Object.keys(WORSE)) delete old.gated[key];
+      writeFileSync(path, JSON.stringify(old));
+      const upgraded = metrics(dir, ["--check", "--json"]);
+      if (!expectStatus(`${metric}: --check with an older baseline`, upgraded, 0)) return false;
+      const { notYetGated } = JSON.parse(upgraded.out) as CheckReport;
+      if (!notYetGated.includes(metric)) {
+        console.error(`FAIL metrics-cycle: ${metric} is not listed as not yet gated`);
+        return false;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return true;
+}
+
 function main(): number {
   const dir = mkdtempSync(join(tmpdir(), "guardrails-metrics-cycle-"));
   try {
@@ -160,6 +243,7 @@ function main(): number {
     if (!expectStatus("--check after worsening again", metrics(dir, ["--check"]), 1)) return 1;
 
     if (!notYetGatedCycle(dir, wideFile)) return 1;
+    if (!findingCountCycle()) return 1;
 
     console.log("metrics baseline cycle passed");
     return 0;

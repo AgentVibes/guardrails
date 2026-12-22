@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { scan } from "./astGrep.js";
+import { type AstGrepRow, scan } from "./astGrep.js";
+import { componentDirFindings } from "./componentDirFanout.js";
 import type { Finding } from "./findings.js";
 import { mobxModelFindings } from "./mobxModelSize.js";
 import { structureConfig } from "./packagePaths.js";
@@ -16,7 +17,8 @@ import { structureConfig } from "./packagePaths.js";
 // Strict one component per file.
 //
 // The same scan carries the MobX model markers; their size check is in
-// mobxModelSize.ts and only ever warns.
+// mobxModelSize.ts and only ever warns. So does the count of component files per
+// folder, in componentDirFanout.ts.
 
 const MAX_LINES = Number(
   process.env.GUARDRAILS_MAX_COMPONENT_LINES ?? process.env.DE_MAX_COMPONENT_LINES ?? 120,
@@ -41,9 +43,13 @@ function suppressedAbove(file: string, line: number, rule: string): boolean {
 }
 
 export function structureFindings(targets: string[], cwd: string = process.cwd()): Finding[] {
+  return findingsFromMarkers(scan(structureConfig, targets, [], cwd), cwd);
+}
+
+/** The structure findings of a scan already made with the structure config. */
+export function findingsFromMarkers(rows: AstGrepRow[], cwd: string = process.cwd()): Finding[] {
   const suppressed = (file: string, line: number, rule: string): boolean =>
     suppressedAbove(resolve(cwd, file), line, rule);
-  const rows = scan(structureConfig, targets, [], cwd);
   const decls = rows.filter((r) => r.ruleId === "component-decl");
 
   const byFile = new Map<string, typeof decls>();
@@ -53,9 +59,10 @@ export function structureFindings(targets: string[], cwd: string = process.cwd()
     byFile.set(d.file, list);
   }
 
-  const findings: Finding[] = mobxModelFindings(rows).filter(
-    (f) => !suppressed(f.file, f.line, f.rule),
-  );
+  const findings: Finding[] = [
+    ...mobxModelFindings(rows).filter((f) => !suppressed(f.file, f.line, f.rule)),
+    ...componentDirFindings(decls),
+  ];
   for (const [file, list] of byFile) {
     list.sort((a, b) => a.startLine - b.startLine);
     let folderReported = false;
