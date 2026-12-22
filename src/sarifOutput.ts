@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { type CheckoutState, checkoutState } from "./checkoutState.js";
 import type { Finding } from "./findings.js";
+import type { HiddenFindings } from "./hiddenFindings.js";
 import type { LanguageId } from "./lang/languages.js";
 import type { Override } from "./overrides.js";
 import { packageVersion } from "./packagePaths.js";
@@ -15,6 +16,8 @@ export interface VerifyOutcome {
   checkout: CheckoutState | undefined;
   languages: LanguageId[];
   findings: Finding[];
+  /** Looked for only for a SARIF report. */
+  hidden: HiddenFindings;
   overrides: Override[];
   unavailable: { language: LanguageId; reason: string }[];
   failure: string | undefined;
@@ -31,6 +34,7 @@ export function newVerifyOutcome(paths: string[], sarif?: string): VerifyOutcome
         : checkoutState(process.cwd(), sarif === "-" ? undefined : sarif),
     languages: [],
     findings: [],
+    hidden: { list: [], checks: [] },
     overrides: [],
     unavailable: [],
     failure: undefined,

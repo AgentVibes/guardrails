@@ -8,28 +8,24 @@ import {
   isRustFinding,
   withoutRegion,
 } from "./findings.js";
+import { hiddenFindings } from "./hiddenFindings.js";
 import { dropJsxSuppressed } from "./jsxSuppress.js";
 import { hasLanguage, type LanguageId, resolveLanguages } from "./lang/languages.js";
 import { rustVerifyFindings } from "./lang/rust/rustFindings.js";
 import { OverrideConfigError } from "./overrideDeclarations.js";
 import { collectOverrides, type Override } from "./overrides.js";
-import { ruleFixtureFilter, rulesConfig } from "./packagePaths.js";
+import { rulesConfig } from "./packagePaths.js";
 import { driftMessage, presetDrift } from "./presetDrift.js";
 import { type RunCollector, recordLanguageFindings, scopeOf } from "./record/record.js";
 import type { RunScope } from "./record/runRecord.js";
 import { dedupeFindings, repoCanonFallback, repoOnlyConfigs, ruleConfigs } from "./repoRules.js";
 import { newVerifyOutcome, type VerifyOutcome, writeSarif } from "./sarifOutput.js";
-import {
-  dropScopeExempt,
-  ScreenScopeError,
-  scopeExemptRuleIds,
-  scopePatterns,
-} from "./screenScope.js";
+import { ScreenScopeError } from "./screenScope.js";
 import { SeverityConfigError, severityRaiseArgs } from "./severity.js";
 import { structureFindings } from "./structure.js";
 import { textGrepFindings } from "./textGrep.js";
 import { RUST_SUPPRESS_HINT } from "./verifyDiff.js";
-import { verifyExcludeRe } from "./verifyExclude.js";
+import { inVerifyScope } from "./verifyScope.js";
 import { detectWiring } from "./wiring.js";
 
 export function collectVerifyFindings(
@@ -61,20 +57,7 @@ export function collectVerifyFindings(
   // by `verify-diff` on the same line.
   // JSX-form suppressions last: they are a per-line exemption like ast-grep's
   // own, and must not change which rules a scope stands down.
-  // In this package's own source, `rules/__fixtures__/` holds the examples the
-  // rule tests run on; `bad.ts` violates on purpose. They are not the repo's
-  // code, so the full scan skips them as verify-diff does. Consumers: no-op.
-  const isRuleFixture = ruleFixtureFilter(cwd);
-  // `[verify] exclude` (vendored trees) holds for the full scan as it does
-  // for verify-diff and the Rust checks: a verbatim copy of another package is
-  // not this repo's code. Paths come from the scanners relative to the
-  // process cwd; the regex is written against repo-root-relative ones.
-  const exclude = verifyExcludeRe(cwd);
-  const excluded = (file: string): boolean =>
-    exclude?.test(relative(cwd, resolve(file)).split(sep).join("/")) === true;
-  return dropJsxSuppressed(dropScopeExempt(findings, scopePatterns(cwd), scopeExemptRuleIds()), cwd)
-    .filter((f) => !isRuleFixture(f.file))
-    .filter((f) => !excluded(f.file));
+  return dropJsxSuppressed(inVerifyScope(findings, cwd), cwd);
 }
 
 /** Rust findings under `paths`, with paths relative to cwd like the TypeScript ones. */
@@ -134,6 +117,8 @@ export function runVerify(
     writeSarif(sarif, outcome, 2);
     throw err;
   }
+  if (outcome.failure === undefined)
+    outcome.hidden = hiddenFindings(paths, outcome.languages, outcome.findings);
   return writeSarif(sarif, outcome, exitCode) ? exitCode : 2;
 }
 

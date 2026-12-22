@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { scan } from "./astGrep.js";
 import type { Finding } from "./findings.js";
 import { mobxModelFindings } from "./mobxModelSize.js";
@@ -28,7 +28,7 @@ const WARN_LINES = Number(
 const IGNORE_DIRECTIVE = "ast-grep-ignore";
 
 /** Honours a suppression comment on the line directly above the declaration. */
-function suppressed(file: string, line: number, rule: string): boolean {
+function suppressedAbove(file: string, line: number, rule: string): boolean {
   let prev: string | undefined;
   try {
     prev = readFileSync(file, "utf8").split("\n")[line - 2];
@@ -40,8 +40,10 @@ function suppressed(file: string, line: number, rule: string): boolean {
   return dirAt >= 0 && prev.indexOf(rule, dirAt) > dirAt;
 }
 
-export function structureFindings(targets: string[]): Finding[] {
-  const rows = scan(structureConfig, targets);
+export function structureFindings(targets: string[], cwd: string = process.cwd()): Finding[] {
+  const suppressed = (file: string, line: number, rule: string): boolean =>
+    suppressedAbove(resolve(cwd, file), line, rule);
+  const rows = scan(structureConfig, targets, [], cwd);
   const decls = rows.filter((r) => r.ruleId === "component-decl");
 
   const byFile = new Map<string, typeof decls>();

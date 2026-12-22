@@ -52,6 +52,11 @@ function rewriteItem(cwd: string, dir: string): { path: string; remapped: boolea
   return { path: isAbsolute(dir) ? dir : resolve(cwd, dir), remapped: false };
 }
 
+/** The repo config as text that can be scanned with from another directory. */
+export function relocatedConfig(cwd: string, configPath: string): string {
+  return rewriteConfig(cwd, readFileSync(configPath, "utf8")).text;
+}
+
 /**
  * The repo config's text with every path-list item made absolute and the
  * missing canon dirs pointed at the running package. A line reader, like
@@ -71,8 +76,8 @@ function rewriteConfig(
       return line;
     }
     if (!inList) return line;
-    const item = /^(\s+-\s*)(.+?)\s*$/.exec(line);
-    const [, lead, dir] = item ?? [];
+    const item = /^(\s+-\s*)(["']?)(.+?)\2\s*(?:\s#.*)?$/.exec(line);
+    const [, lead, , dir] = item ?? [];
     if (lead === undefined || dir === undefined || dir.startsWith("#")) return line;
     const out = rewriteItem(cwd, dir);
     if (out.remapped) missing.push(dir);

@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { match } from "ts-pattern";
 import type { CheckoutState } from "./checkoutState.js";
 import { type Finding, type Severity, toolOf } from "./findings.js";
+import type { HiddenFindings, Suppression } from "./hiddenFindings.js";
 import type { LanguageId } from "./lang/languages.js";
 import type { Override } from "./overrides.js";
 import type { RunScope } from "./record/runRecord.js";
@@ -11,7 +12,8 @@ import { codeAt, type SourceFile, SRCROOT, sourceReader } from "./sarifSource.js
 // One `verify` run as SARIF 2.1.0
 // (https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
 //
-// The results are exactly the findings `--json` lists. What SARIF has no field
+// The results are exactly the findings `--json` lists, then the ones a comment
+// hides; only those have an entry in `suppressions`. What SARIF has no field
 // for (how much was scanned, which checks could not run, the overrides) is in
 // the run's `properties.guardrails`.
 
@@ -26,6 +28,7 @@ export interface SarifInput {
   targets: string[];
   languages: LanguageId[];
   findings: Finding[];
+  hidden: HiddenFindings;
   overrides: Override[];
   unavailable: { language: LanguageId; reason: string }[];
   /** Why nothing was scanned. */
@@ -123,30 +126,52 @@ function invocation(input: SarifInput): object {
   };
 }
 
+/**
+ * SARIF §3.27.23: either every result of a run has `suppressions` or none does,
+ * and an empty list means "not suppressed". So none does when we did not look.
+ */
+function suppressions(
+  input: SarifInput,
+  location: object,
+  by: Suppression | undefined,
+): { suppressions?: object[] } {
+  if (input.hidden.checks.every((c) => c.unavailable !== undefined)) return {};
+  if (by === undefined) return { suppressions: [] };
+  return {
+    suppressions: [
+      {
+        kind: "inSource",
+        ...(by.reason === undefined ? {} : { justification: by.reason }),
+        location: {
+          physicalLocation: { artifactLocation: location, region: { startLine: by.line } },
+        },
+      },
+    ],
+  };
+}
+
 export function sarifLog(input: SarifInput): object {
   const read = sourceReader(input.checkout.root, input.cwd);
-  const prints = fingerprints(input.findings, read);
-  const rules = [...new Set(input.findings.map((f) => f.rule))].sort();
+  // Numbered together, so hiding a finding changes no other finding's fingerprint.
+  const findings = [...input.findings, ...input.hidden.list.map((h) => h.finding)];
+  const hiddenBy = new Map(input.hidden.list.map((h) => [h.finding, h.suppression]));
+  const prints = fingerprints(findings, read);
+  const rules = [...new Set(findings.map((f) => f.rule))].sort();
   const ruleIndex = new Map(rules.map((id, i) => [id, i]));
-  const files = [...new Set(input.findings.map((f) => read(f.file)))];
+  const files = [...new Set(findings.map((f) => read(f.file)))];
   const artifactIndex = new Map(files.map((s, i) => [s, i]));
 
-  const results = input.findings.map((f) => {
+  const results = findings.map((f) => {
     const source = read(f.file);
     const { excerpt, ...code } = codeAt(source, f);
+    const artifactLocation = { ...source.location, index: artifactIndex.get(source) };
     return {
       ruleId: f.rule,
       ruleIndex: ruleIndex.get(f.rule),
       level: level(f.severity),
       message: { text: f.message },
-      locations: [
-        {
-          physicalLocation: {
-            artifactLocation: { ...source.location, index: artifactIndex.get(source) },
-            ...code,
-          },
-        },
-      ],
+      locations: [{ physicalLocation: { artifactLocation, ...code } }],
+      ...suppressions(input, artifactLocation, hiddenBy.get(f)),
       partialFingerprints: { [FINGERPRINT]: prints.get(f) },
       properties: { tool: toolOf(f.source), ...(excerpt === undefined ? {} : { excerpt }) },
     };
@@ -186,9 +211,12 @@ export function sarifLog(input: SarifInput): object {
               file: read(o.file).location.uri,
               reason: o.reason.status === "given" ? o.reason.text : null,
             })),
-            // The findings a comment hides are not in `results`: the tools drop
-            // them before we see them. A reader must not take that for "none".
-            suppressedFindings: "not-collected",
+            // A reader must not take "not looked for" for "nothing is hidden".
+            suppressedFindings: input.hidden.checks.map((c) =>
+              c.unavailable === undefined
+                ? { tools: c.tools, status: "measured" }
+                : { tools: c.tools, status: "unavailable", reasons: [c.unavailable] },
+            ),
           },
         },
       },
