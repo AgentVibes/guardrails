@@ -10,6 +10,7 @@ import { runInit } from "./init.js";
 import { runIterate } from "./iterate.js";
 import { runLeaks } from "./leaks.js";
 import { runMetrics } from "./metrics.js";
+import { runPack } from "./pack/pack.js";
 import { NOT_RECORDING, RunCollector, recordRun, resolveTarget } from "./record/record.js";
 import { runSnapshot } from "./snapshot.js";
 import { runProvidersCommand, runTask } from "./tasks/registry.js";
@@ -66,6 +67,12 @@ Usage:
                                       private-infrastructure markers and token
                                       patterns (+ gitleaks when available);
                                       exit 1 on any hit
+  guardrails pack [names...]          check built npm packages as another project
+                                      gets them: pack, read the tarball, publint,
+                                      attw, install + import + typecheck in an
+                                      empty project; needs [npm] in project.toml;
+                                      --release also fails when the version is
+                                      already published
   guardrails deploy [args...]         hand off to the project's deploy plugin
                                       (guardrails-plugin-* dep, or [deploy]
                                       plugin= in .agentvibes/project.toml);
@@ -174,6 +181,7 @@ async function main(argv: string[]): Promise<number> {
   const updateBaseline = takeBoolFlag("--update-baseline");
   const force = takeBoolFlag("--force");
   const snapshot = takeBoolFlag("--snapshot");
+  const release = command === "pack" && takeBoolFlag("--release");
 
   // `deploy` hands its args to a plugin verbatim, so its flags are not ours to
   // judge. Every other subcommand: `--help` is help, and any other leftover
@@ -229,6 +237,7 @@ async function main(argv: string[]): Promise<number> {
       }),
     )
     .with("leaks", () => runLeaks(filtered, json, patternsFile))
+    .with("pack", () => runPack({ names: filtered, json, release, patternsFile }))
     .with("snapshot", () => runSnapshot(filtered, json, run))
     .with("deploy", () => runDeploy(filtered, json))
     .with("hook-postedit", () => runHookPostedit())
