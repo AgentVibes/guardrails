@@ -282,6 +282,31 @@ function outOfScope(tmp: string): void {
   );
 }
 
+/** Several comments near one finding: the one that hides it is named, not the nearest. */
+function rightComment(tmp: string): void {
+  const dir = join(tmp, "right");
+  const part = (name: string): string => `export const ${name} = () => <div />;\n`;
+  write(dir, {
+    "package.json": "{}\n",
+    "above.ts": `f();\n// ast-grep-ignore: other-rule -- not this\n${CATCH} // ast-grep-ignore\n`,
+    "whole.ts": `// ast-grep-ignore -- all of it\n\nf();\n// ast-grep-ignore: other-rule -- not this\n${CATCH}\n`,
+    "crlf.ts": `f();\r\n// ast-grep-ignore: catch-empty -- windows\r\n${CATCH}\r\n`,
+    "components/Two.tsx": `${part("One")}// ast-grep-ignore: react-multi-component -- a pair\n${part("Two")}`,
+  });
+  const run = report(tmp, dir);
+  expect(
+    "the comment that hides the finding, with its reason",
+    same(listed(run), [
+      "catch-empty above.ts:3 <- 3 (none)",
+      "catch-empty crlf.ts:3 <- 2 (windows)",
+      "catch-empty whole.ts:5 <- 1 (all of it)",
+      "react-component-needs-folder components/Two.tsx:3 <- 2 (a pair)",
+      "react-multi-component components/Two.tsx:3 <- 2 (a pair)",
+    ]),
+    [listed(run), run.properties.guardrails.suppressedFindings],
+  );
+}
+
 /** The copy cannot use this repo's config: relative rule directories in a form we do not read. */
 function notLookedFor(tmp: string): void {
   const dir = join(tmp, "unread");
@@ -340,6 +365,7 @@ function main(): number {
     restUnchanged(tmp, dir);
     keepsFingerprints(tmp);
     outOfScope(tmp);
+    rightComment(tmp);
     notLookedFor(tmp);
     rustOnly(tmp);
   } finally {

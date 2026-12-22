@@ -113,30 +113,51 @@ function scanCopy(
   return dedupeFindings([...found, ...(typescript ? structureFindings(targets, copyCwd) : [])]);
 }
 
-/** The reason and the rule ids after a directive on this line; undefined when there is none. */
-function directiveOn(line: string | undefined): { ids: string; reason?: string } | undefined {
-  const at = line?.indexOf(DIRECTIVE) ?? -1;
-  if (line === undefined || at < 0) return undefined;
-  const rest = line.slice(at + DIRECTIVE.length).replace(/\s*(?:\*\/\s*\}?|-->).*$/, "");
-  const [, ids = "", text = ""] = /^(.*?)(?:\s--\s*(.*))?$/.exec(rest) ?? [];
-  const reason = text.trim();
-  return { ids, ...(reason === "" || isPlaceholderReason(reason) ? {} : { reason }) };
+interface Directive {
+  line: number;
+  /** Everything after the word, for the structure checks: they look for the rule in all of it. */
+  text: string;
+  /** Empty = every rule. */
+  ids: string[];
+  reason: string | undefined;
+}
+
+function directiveOn(lines: readonly string[], line: number): Directive | undefined {
+  const code = lines[line - 1]?.trimEnd() ?? "";
+  const at = code.indexOf(DIRECTIVE);
+  if (at < 0) return undefined;
+  const text = code.slice(at + DIRECTIVE.length).replace(/\s*(?:\*\/\s*\}?|-->).*$/, "");
+  const [, head = "", tail = ""] = /^(.*?)(?:\s--\s*(.*))?$/.exec(text) ?? [];
+  const reason = tail.trim();
+  return {
+    line,
+    text,
+    // Without a colon there is no list: the comment covers every rule.
+    ids: /^\s*:/.test(head) ? head.split(/[\s:,]+/).filter((id) => id !== "") : [],
+    reason: reason === "" || isPlaceholderReason(reason) ? undefined : reason,
+  };
+}
+
+/** Whether the comment names the rule of `f`, the way the check that made `f` reads it. */
+function names(d: Directive, f: Finding): boolean {
+  if (f.source !== "structure") return d.ids.includes(f.rule);
+  // structure.ts asks for a folder only where it reports several components.
+  const rules =
+    f.rule === "react-component-needs-folder" ? [f.rule, "react-multi-component"] : [f.rule];
+  return rules.some((rule) => d.text.includes(rule));
 }
 
 /**
  * The comment that hides `f`: on the line above it, on its own first or last
  * line, or the first line of a file followed by an empty one, which covers the
- * whole file.
+ * whole file. One that names the rule goes before one that covers every rule;
+ * one that names only other rules explains nothing.
  */
 function suppressionOf(f: Finding, lines: readonly string[]): Suppression | undefined {
   const places = [f.line - 1, f.line, f.region?.endLine ?? f.line];
   if (lines[1]?.trim() === "") places.push(1);
-  const found = places.flatMap((line) => {
-    const directive = directiveOn(lines[line - 1]);
-    return directive === undefined ? [] : [{ line, ...directive }];
-  });
-  const named = found.find((d) => d.ids.split(/[\s:,]+/).includes(f.rule));
-  const best = named ?? found[0];
+  const found = places.flatMap((line) => directiveOn(lines, line) ?? []);
+  const best = found.find((d) => names(d, f)) ?? found.find((d) => d.ids.length === 0);
   return best === undefined ? undefined : { line: best.line, reason: best.reason };
 }
 

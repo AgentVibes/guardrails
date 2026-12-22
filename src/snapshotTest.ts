@@ -222,6 +222,28 @@ function canonFallbackCases(): void {
   }
 }
 
+/** A comment after a listed directory is not part of its name. */
+function commentedRuleDirCase(): void {
+  const dir = repo({
+    ...WIRED,
+    "sgconfig.yml":
+      "ruleDirs:\n  - node_modules/@agentvibes/guardrails/rules # canon\n  - 'own' # ours\n",
+    "own/no-foo.yml":
+      "id: no-foo\nlanguage: ts\nseverity: error\nmessage: no foo\nrule: { pattern: foo($$$) }\n",
+    "src/foo.ts": "foo(1);\n",
+  });
+  try {
+    const verify = spawnSync("node", [CLI, "verify", "--json"], { cwd: dir, encoding: "utf8" });
+    check(
+      "the fallback reads rule directories with a comment after them",
+      verify.status === 1 && /as-any-escape/.test(verify.stdout) && /no-foo/.test(verify.stdout),
+      `${verify.status} ${verify.stdout.slice(0, 300)} ${verify.stderr}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function brokenSetupCases(): void {
   // A repo-local rule dir that does not exist is not the canon: no fallback,
   // ast-grep cannot load the config. The other parts must still be recorded,
@@ -407,6 +429,7 @@ function main(): number {
   ruleFixtureCases();
   plainRepoCases();
   canonFallbackCases();
+  commentedRuleDirCase();
   brokenSetupCases();
   if (failed > 0) {
     console.error(`\n${failed} snapshot check(s) failed`);
