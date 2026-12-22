@@ -53,6 +53,21 @@ export const Picker = observer(({ onPick }: { onPick: (id: string) => boolean })
   <button onClick={() => onPick("a")}>pick</button>
 ));
 
+// an object or a callback that may be missing is not a plain value
+interface Station {
+  name: string;
+}
+export const Stop = observer(({ station }: { station: Station | undefined }) => (
+  <b>{station?.name}</b>
+));
+export const Last = observer(({ station }: { station: Station | null }) => <b>{station?.name}</b>);
+export const Picked = observer(({ station }: { station: Station | "none" | null }) => (
+  <b>{typeof station}</b>
+));
+export const Close = observer(({ onClose }: { onClose: (() => void) | undefined }) => (
+  <button onClick={onClose}>close</button>
+));
+
 // a named props type: its fields are not here
 export const Named = observer((props: BadgeProps) => <b>{props.title}</b>);
 

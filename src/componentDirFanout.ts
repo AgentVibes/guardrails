@@ -16,7 +16,7 @@ import type { Finding } from "./findings.js";
 
 export const DIR_RULE = "component-dir-fanout";
 
-const MAX_COMPONENT_FILES = 25;
+export const MAX_COMPONENT_FILES = 25;
 
 /** Folder → its component files, sorted. `decls` are `component-decl` rows. */
 export function componentFilesByDir(decls: readonly AstGrepRow[]): Map<string, string[]> {

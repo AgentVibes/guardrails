@@ -12,7 +12,8 @@
 #   - a component imported from a package (`import { Input } from "some-kit"`):
 #     a kit control cannot take the app's model, so `value={model.draft}` is the
 #     right way to feed it. An import that starts with `.`, `@/`, `~/` or `#` is
-#     the app's own;
+#     the app's own. A monorepo's own package imported by its
+#     package name is skipped too, a known miss;
 #   - plain elements (`<input value={model.draft} />`).
 #
 # Whether the field itself is a small model (`task={model.task}`) cannot be seen

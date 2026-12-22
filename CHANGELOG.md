@@ -14,7 +14,7 @@ Small MobX models, passed whole to small components.
   folder. Part of the structure check. New test: `pnpm test:component-dir`.
 - **`metrics --check` gates five more counts:** `observerPlainPropsCount`,
   `reactMultiComponent`, `reactComponentTooLong` (errors only), `mobxModelTooLarge` and
-  `maxComponentsPerDir`.
+  `maxComponentsPerDir` (a folder may always grow to 25 files).
 - **On upgrade:** nothing fails. The three rules are warnings, and a baseline without the
   new counts gets a notice until `guardrails metrics --update-baseline` adopts them.
 

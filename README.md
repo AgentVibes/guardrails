@@ -98,10 +98,12 @@ Everything else is observe-only.
 | `reactMultiComponent` | `react-multi-component` findings |
 | `reactComponentTooLong` | `react-component-too-long` errors (over 120 lines), not its warnings |
 | `mobxModelTooLarge` | `mobx-model-too-large` findings |
-| `maxComponentsPerDir` | component files directly in the fullest folder |
+| `maxComponentsPerDir` | component files directly in the fullest folder; up to 25, the limit of `component-dir-fanout`, is never a regression |
 
-`verify-diff` stops new findings; these make the old ones go down too. A baseline
-from before they existed stays green until `--update-baseline` adopts them.
+The ratchet stops these counts from rising, and `--update-baseline` lowers the
+ceiling as they fall. `verify-diff` cannot do that: it judges only error-tier
+findings on new lines. A baseline from before these counts existed stays green
+until `--update-baseline` adopts them.
 
 Counter provenance: runInAction / async-in-store / new-Map-in-store /
 inline-map-row are finding counts of the canon rules (`store-no-runinaction`,

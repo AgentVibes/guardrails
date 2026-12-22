@@ -120,6 +120,9 @@ export const Two = () => {
 const lines = (n: number): string =>
   Array.from({ length: n }, (_, i) => `  const v${i} = ${i};`).join("\n");
 
+const componentFiles = (n: number): Record<string, string> =>
+  Object.fromEntries(Array.from({ length: n }, (_, i) => [`C${i}.tsx`, GOOD_COMPONENT]));
+
 /** For each count of canon findings: files that raise it by one, and the value it must have. */
 const WORSE: Record<string, { files: Record<string, string>; value: number }> = {
   observerPlainPropsCount: {
@@ -148,11 +151,8 @@ const WORSE: Record<string, { files: Record<string, string>; value: number }> = 
     },
     value: 1,
   },
-  // Three files in the fullest folder, no limit involved: the ratchet holds any folder's growth.
-  maxComponentsPerDir: {
-    files: { "A.tsx": GOOD_COMPONENT, "B.tsx": GOOD_COMPONENT },
-    value: 3,
-  },
+  // With Row.tsx 26, one over what the rule allows.
+  maxComponentsPerDir: { files: componentFiles(25), value: 26 },
 };
 
 interface CheckReport {
@@ -200,6 +200,28 @@ function findingCountCycle(): boolean {
   return true;
 }
 
+/** A folder may grow to the rule's limit of 25 without a regression, whatever the baseline says. */
+function folderBelowLimit(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), "guardrails-metrics-folder-"));
+  try {
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "Row.tsx"), GOOD_COMPONENT);
+    if (!expectStatus("folder: create at 1 file", metrics(dir, ["--update-baseline"]), 0))
+      return false;
+    for (const [name, text] of Object.entries(componentFiles(24)))
+      writeFileSync(join(dir, "src", name), text);
+    if (!expectStatus("folder: --check at 25 files", metrics(dir, ["--check"]), 0)) return false;
+    const update = metrics(dir, ["--update-baseline"]);
+    if (update.out.includes("WORSE")) {
+      console.error(`FAIL metrics-cycle: 25 files in a folder reported as worse\n${update.out}`);
+      return false;
+    }
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main(): number {
   const dir = mkdtempSync(join(tmpdir(), "guardrails-metrics-cycle-"));
   try {
@@ -244,6 +266,7 @@ function main(): number {
 
     if (!notYetGatedCycle(dir, wideFile)) return 1;
     if (!findingCountCycle()) return 1;
+    if (!folderBelowLimit()) return 1;
 
     console.log("metrics baseline cycle passed");
     return 0;

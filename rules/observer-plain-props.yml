@@ -5,7 +5,7 @@
 # every change, and this component only because the parent did.
 #
 # Fires on a props type written in place that has a field of plain values
-# (string, number, boolean, a literal, or a union or array of those) and no
+# (string, number, boolean, a literal, or a union or array of only those) and no
 # model beside it. A model is a prop named `model` or `store`, or one whose type
 # is named `…Model`, `…Store` or `…VM`. With a model there, a `testID` or an entity id
 # next to it is normal, and the component does observe something. So does one that
@@ -19,7 +19,7 @@
 # `…Model`, or suppress with the reason.
 #
 # Measured 2026-12-22 on four apps that run guardrails (A: 355 .tsx files,
-# B: 682, C: 184, D: 164): A 49, B 20, C 15, D 13 sites. Too many
+# B: 682, C: 184, D: 164): A 48, B 19, C 15, D 13 sites. Too many
 # to fix at once and not all of them wrong, so a warning, plus the ratchet
 # `observerPlainPropsCount` in `guardrails metrics --check`.
 id: observer-plain-props
@@ -36,10 +36,22 @@ utils:
     any:
       - kind: predefined_type
         regex: '^(string|number|boolean|bigint)$'
+      # `null` and `undefined` are literal types too, but say nothing about the value.
       - kind: literal_type
+        not:
+          regex: '^(null|undefined)$'
+      # Every member plain: `RowData | undefined` and `RowData | "none"` are not.
       - kind: union_type
-        has:
-          matches: plain-type
+        all:
+          - has:
+              matches: plain-type
+          - not:
+              has:
+                not:
+                  any:
+                    - matches: plain-type
+                    - kind: comment
+                    - regex: '^(null|undefined|\|)$'
       - kind: array_type
         has:
           matches: plain-type
