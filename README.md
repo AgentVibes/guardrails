@@ -46,7 +46,7 @@ All subcommands accept `--json`.
 
 | command | what | exit |
 |---|---|---|
-| `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, warning); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)) | 1 on any error-tier finding, else 2 when a check could not run |
+| `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, warning); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)). `--sarif FILE` also writes the run as [SARIF](#sarif) | 1 on any error-tier finding, else 2 when a check could not run |
 | `guardrails verify-diff [--base R]` | ratchet: error-tier findings on lines your diff ADDED vs merge-base; falls back to whole-file, then whole-tree — never to silence; also judges every file the diff grew against the [per-file length ratchet](#per-file-length-ratchet) | 1 on new findings only, else 2 when a check could not run |
 | `guardrails pack [names]` | checks built npm packages as another project gets them ([npm packages](#npm-packages)); `--release` also fails when the version is already published | 1 on any finding, 2 when a check could not run |
 | `guardrails doctor` | languages, tool versions + resolution route (cargo, clippy, rustfmt for Rust), ruleset SHA, config discovery, [wiring](#wiring) | 1 if a tool an enabled language needs is missing |
@@ -57,6 +57,32 @@ All subcommands accept `--json`.
 | `guardrails build\|lint\|typecheck\|test\|format [-- args]` | runs the fastest detected provider for the verb ([Tasks](#tasks)) and records duration as `task:<verb>` | tool's own exit code; 2 if provider binary missing or config invalid |
 | `guardrails run <file> [args]` | runs `<file>` with native Node type stripping (`>= 22.18/23.6`) else `bun`, recording as `task:run` | script's own exit code; 2 if binary missing |
 | `guardrails providers` | lists all task verbs, available providers, which is active and why | 0 (2 on bad `[tasks]` config) |
+
+### SARIF
+
+`guardrails verify --sarif report.sarif` also writes the run as
+[SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html);
+`-` writes it to stdout in place of the text. The normal output, `--json` and
+the exit codes do not change, except that a report that cannot be written exits 2.
+
+- **Results** are exactly the findings `--json` lists, each with its place (line
+  and column, start and end, when the tool reports columns), the code there, a few
+  lines around it, and the hash of the file. Columns count Unicode code points.
+- **`partialFingerprints["guardrailsFinding/v1"]`** recognises a finding after
+  lines move: rule, file, the text of its line, and its number
+  among identical ones.
+- **`properties.guardrails.checkout`** says which code was scanned: the top of the
+  working tree, commit, branch, and whether there were uncommitted changes. Results
+  of two worktrees, or of one before and after a commit, are different results.
+- **A check that could not run is not zero findings.** `checks` lists each language
+  as `measured` or `unavailable` with the reasons, and `executionSuccessful` is
+  `false`. A run that scanned nothing (a broken config, a missing path) still
+  replaces the file and has no `results` at all.
+- **Findings hidden by a suppression comment are not in the report yet**
+  (`suppressedFindings: "not-collected"`); the comments are, in `overrides`.
+
+The report contains source code and the absolute path of the checkout. Credentials
+in the remote's URL are left out. Add the file to `.gitignore`.
 
 Gated (ratchet, lower = better): p90 component_loc, useState density,
 inline-map-row count, p90 context-cost, runInAction count, async-in-store,

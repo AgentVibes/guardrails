@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.1 (2026-12-22)
+
+- **New option `guardrails verify --sarif FILE`:** also writes the run as SARIF
+  2.1.0 (`-` = stdout). Each finding has its exact place, the code there, the file's
+  hash and a fingerprint that survives moved lines; the report names the worktree,
+  commit, branch and uncommitted changes it was made from. A check that could not run
+  is reported as not measured, and a run that scanned nothing replaces the old file.
+  Text output, `--json` and exit codes are unchanged. Findings hidden by a suppression
+  comment are not in the report yet. See README "SARIF". New test: `pnpm test:sarif`.
+- **Fix:** the repository key in the recording database no longer contains the query
+  of a remote URL (`https://host/owner/name.git?token=…`).
+
 ## 0.5.0 (2026-12-22)
 
 npm packages are checked the way another project gets them.

@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import { collectFiles } from "./fileWalk.js";
 import type { Finding } from "./findings.js";
 
+/** 1-based column, in code points, of a UTF-16 index into `line`. */
+function columnAt(line: string, index: number): number {
+  return Array.from(line.slice(0, index)).length + 1;
+}
+
 interface TextRule {
   id: string;
   pattern: RegExp;
@@ -45,7 +50,8 @@ export function textGrepFindings(targets: string[]): Finding[] {
       const lines = text.split("\n");
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        if (line !== undefined && rule.pattern.test(line)) {
+        const hit = line === undefined ? null : rule.pattern.exec(line);
+        if (line !== undefined && hit !== null) {
           findings.push({
             rule: rule.id,
             severity: "warning",
@@ -53,6 +59,12 @@ export function textGrepFindings(targets: string[]): Finding[] {
             line: i + 1,
             message: rule.message,
             source: "text-grep",
+            region: {
+              startLine: i + 1,
+              startColumn: columnAt(line, hit.index),
+              endLine: i + 1,
+              endColumn: columnAt(line, hit.index + hit[0].length),
+            },
           });
         }
       }

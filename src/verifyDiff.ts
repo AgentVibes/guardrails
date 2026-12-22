@@ -5,7 +5,7 @@ import { AstGrepConfigError, scanFindings } from "./astGrep.js";
 import { canonFallbackNote } from "./canonFallback.js";
 import { FileSlocConfigError } from "./fileSlocBaseline.js";
 import { fileSlocFindings, type SizeScope } from "./fileSlocGate.js";
-import { type Finding, formatFinding, isRustFinding } from "./findings.js";
+import { type Finding, formatFinding, isRustFinding, withoutRegion } from "./findings.js";
 import {
   addedLinesByFile,
   changedFiles,
@@ -319,7 +319,7 @@ function report(
           command: "verify-diff",
           rung,
           filesScanned: files,
-          violations: gated,
+          violations: gated.map(withoutRegion),
           summary,
           ...(unavailable.length > 0 ? { unavailable } : {}),
         },

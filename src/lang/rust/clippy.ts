@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { match } from "ts-pattern";
 import { z } from "zod";
-import type { Finding } from "../../findings.js";
+import type { Finding, Region } from "../../findings.js";
 import type { CargoSelection, CargoTarget } from "./cargoConfig.js";
 
 // Findings from `cargo clippy --message-format=json` and `cargo fmt --check`.
@@ -45,6 +45,17 @@ export function rustFindingKey(f: RustFinding): string {
   return `${f.rule}\0${f.file}\0${f.line}\0${f.column}\0${f.message}`;
 }
 
+/** rustc's columns are already 1-based code points with an exclusive end. */
+function regionOf(s: z.infer<typeof Span>): Region | undefined {
+  if (s.line_end === undefined || s.column_end === undefined) return undefined;
+  return {
+    startLine: s.line_start,
+    startColumn: s.column_start,
+    endLine: s.line_end,
+    endColumn: s.column_end,
+  };
+}
+
 export type CargoResult =
   | { status: "ran"; findings: RustFinding[] }
   | { status: "unavailable"; reason: string };
@@ -54,6 +65,9 @@ const Span = z
     file_name: z.string(),
     line_start: z.number(),
     column_start: z.number(),
+    // Optional: a compiler that leaves them out must not cost us the finding.
+    line_end: z.number().optional(),
+    column_end: z.number().optional(),
     is_primary: z.boolean(),
     text: z.array(z.object({ text: z.string() }).loose()).default([]),
   })
@@ -151,6 +165,7 @@ export function parseClippyJson(
             ),
             line: primary.line_start,
             column: primary.column_start,
+            region: regionOf(primary),
           };
     if (code !== undefined && isLintCode(code)) {
       if (at === undefined || !under(repoRoot, at.file)) continue;
@@ -168,6 +183,7 @@ export function parseClippyJson(
           .with({ level: "warn", canon: false }, () => "warn")
           .exhaustive()})`,
         source: code.startsWith("clippy::") ? "clippy" : "rustc",
+        region: at.region,
       };
       // --all-targets checks a lib twice (lib, lib test): the same finding twice.
       findings.set(rustFindingKey(f), f);

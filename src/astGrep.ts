@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import type { Finding, Severity } from "./findings.js";
+import type { Finding, Region, Severity } from "./findings.js";
 import { resolveTool } from "./toolResolve.js";
 
 interface AstGrepMatch {
@@ -7,7 +7,8 @@ interface AstGrepMatch {
   severity: Severity;
   file: string;
   message: string;
-  range: { start: { line: number }; end: { line: number } };
+  /** 0-based lines and columns; columns count Unicode code points, the end is exclusive. */
+  range: { start: { line: number; column: number }; end: { line: number; column: number } };
   metaVariables?: { single?: Record<string, { text?: string }> };
 }
 
@@ -21,6 +22,7 @@ export interface AstGrepRow {
   startLine: number;
   /** inclusive line span of the matched node */
   spanLines: number;
+  region: Region;
   severity: Severity;
   message: string;
   metaText: (name: string) => string | undefined;
@@ -72,6 +74,12 @@ export function scan(
     file: m.file,
     startLine: m.range.start.line + 1,
     spanLines: m.range.end.line - m.range.start.line + 1,
+    region: {
+      startLine: m.range.start.line + 1,
+      startColumn: m.range.start.column + 1,
+      endLine: m.range.end.line + 1,
+      endColumn: m.range.end.column + 1,
+    },
     severity: m.severity,
     message: m.message,
     metaText: (name: string) => m.metaVariables?.single?.[name]?.text,
@@ -93,5 +101,6 @@ export function scanFindings(
       line: r.startLine,
       message: r.message,
       source: "ast-grep" as const,
+      region: r.region,
     }));
 }

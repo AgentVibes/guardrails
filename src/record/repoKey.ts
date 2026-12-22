@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import type { RepoIdentity } from "./runRecord.js";
 
 // The repo key: `host/owner/name` from the `origin` remote, lowercase, without
-// `.git` and without any `user:token@` credentials. Accepted remote forms:
+// `.git` and without any credentials (`user:token@`, `?token=…`). Accepted remote forms:
 //
 //   https://host/owner/name(.git)        http(s) with user, token or port
 //   ssh://git@host:2222/owner/name.git   ssh:// with a port (port dropped)
@@ -20,7 +20,7 @@ export function parseRemote(url: string): Omit<RepoIdentity, "key"> | undefined 
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(u);
   if (withScheme?.[1] !== undefined && withScheme[2] !== undefined) {
     host = withScheme[1];
-    path = withScheme[2];
+    path = withScheme[2].replace(/[?#].*$/, "");
   } else if (scp?.[1] !== undefined && scp[2] !== undefined) {
     host = scp[1];
     path = scp[2];
