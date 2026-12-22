@@ -385,6 +385,18 @@ const EXPECTATIONS: Expectation[] = [
     hits: 6,
     goodSuffix: "force-render-state/good.tsx",
   },
+  {
+    rule: "observer-plain-props",
+    badSuffix: "observer-plain-props/bad.tsx",
+    hits: 6,
+    goodSuffix: "observer-plain-props/good.tsx",
+  },
+  {
+    rule: "observer-early-deref",
+    badSuffix: "observer-early-deref/bad.tsx",
+    hits: 7,
+    goodSuffix: "observer-early-deref/good.tsx",
+  },
 ];
 
 // A file that is deliberately out of scope — same offending code as the bad

@@ -15,7 +15,8 @@ const round = (n: number, places = 4): number => {
 };
 
 export function aggregate(collected: CollectedMetrics): ProjectMetrics {
-  const { components, files, store, inlineMapRowCount } = collected;
+  const { components, files, store, structure, inlineMapRowCount, observerPlainPropsCount } =
+    collected;
   const locs = components.map((c) => c.componentLoc);
   const contextCosts = files.map((f) => f.contextCost);
   const n = components.length;
@@ -57,6 +58,8 @@ export function aggregate(collected: CollectedMetrics): ProjectMetrics {
     newMapInStore: store.newMapInStore,
     reactionsTotal: store.reactionsTotal,
     loadingBooleanShapes: store.loadingBooleanShapes,
+    observerPlainPropsCount,
+    ...structure,
   };
 
   const observed: ObservedMetrics = {

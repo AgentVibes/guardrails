@@ -60,6 +60,16 @@ export interface StoreMetrics {
   loadingBooleanShapes: number;
 }
 
+/** Findings of the structure check, counted as `verify` reports them: suppressed ones are left out. */
+export interface StructureMetrics {
+  reactMultiComponent: number;
+  /** the error tier only (over 120 lines), not the warnings from 90 */
+  reactComponentTooLong: number;
+  mobxModelTooLarge: number;
+  /** component files directly in the fullest folder */
+  maxComponentsPerDir: number;
+}
+
 /** The ratchet set: direction for every one of these is LOWER = BETTER. */
 export interface GatedMetrics {
   p90ComponentLoc: number;
@@ -71,6 +81,11 @@ export interface GatedMetrics {
   newMapInStore: number;
   reactionsTotal: number;
   loadingBooleanShapes: number;
+  observerPlainPropsCount: number;
+  reactMultiComponent: number;
+  reactComponentTooLong: number;
+  mobxModelTooLarge: number;
+  maxComponentsPerDir: number;
 }
 
 export interface ObservedMetrics {

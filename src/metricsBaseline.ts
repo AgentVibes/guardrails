@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { MAX_COMPONENT_FILES } from "./componentDirFanout.js";
 import type { Baseline, GatedMetrics, ObservedMetrics } from "./metricsTypes.js";
 
 // Ratchet mechanics. Direction for every gated metric is LOWER = BETTER.
@@ -24,7 +25,24 @@ export const GATED_KEYS: (keyof GatedMetrics)[] = [
   "newMapInStore",
   "reactionsTotal",
   "loadingBooleanShapes",
+  "observerPlainPropsCount",
+  "reactMultiComponent",
+  "reactComponentTooLong",
+  "mobxModelTooLarge",
+  "maxComponentsPerDir",
 ];
+
+/**
+ * Values up to these are never a regression, whatever the baseline says. A folder
+ * may hold as many component files as `component-dir-fanout` allows: splitting a
+ * component into files next to it is what the other rules ask for.
+ */
+const ALLOWED_UP_TO: Partial<Record<keyof GatedMetrics, number>> = {
+  maxComponentsPerDir: MAX_COMPONENT_FILES,
+};
+
+const ceilingOf = (key: keyof GatedMetrics, baseline: number): number =>
+  Math.max(baseline, ALLOWED_UP_TO[key] ?? baseline);
 
 export interface Regression {
   metric: keyof GatedMetrics;
@@ -78,7 +96,8 @@ export function checkAgainstBaseline(
       continue;
     }
     const cur = current[key];
-    if (cur > base + EPS + Math.abs(base) * EPS) {
+    const ceiling = ceilingOf(key, base);
+    if (cur > ceiling + EPS + Math.abs(ceiling) * EPS) {
       regressions.push({ metric: key, baseline: base, current: cur });
     }
   }
@@ -126,7 +145,7 @@ export function updateGated(
     if (cur < base * (1 - HYSTERESIS) - EPS) {
       next[key] = cur;
       tightened.push(key);
-    } else if (cur > base + EPS) {
+    } else if (cur > ceilingOf(key, base) + EPS) {
       worse.push(key);
     } else if (cur < base - EPS) {
       withinHysteresis.push(key);

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { scanFindings, scannedFiles } from "./astGrep.js";
 import { relocatedConfig } from "./canonFallback.js";
+import { DIR_RULE } from "./componentDirFanout.js";
 import type { Finding, FindingTool } from "./findings.js";
 import { hasLanguage, type LanguageId } from "./lang/languages.js";
 import { isPlaceholderReason } from "./overrideDeclarations.js";
@@ -110,7 +111,12 @@ function scanCopy(
     if (own) writeAt(at(config), relocatedConfig(cwd, config));
     return scanFindings(own ? at(config) : config, targets, severity, copyCwd);
   });
-  return dedupeFindings([...found, ...(typescript ? structureFindings(targets, copyCwd) : [])]);
+  // The copy holds only some files of a folder, so counting them says nothing;
+  // and no comment can hide that finding.
+  const structure = typescript
+    ? structureFindings(targets, copyCwd).filter((f) => f.rule !== DIR_RULE)
+    : [];
+  return dedupeFindings([...found, ...structure]);
 }
 
 interface Directive {
