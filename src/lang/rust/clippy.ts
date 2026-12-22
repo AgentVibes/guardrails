@@ -356,7 +356,10 @@ export function runClippy(cargoRoot: string, repoRoot: string, opts: CargoOption
 }
 
 export function runFmtCheck(cargoRoot: string, opts: CargoOptions): CargoResult {
-  return match(spawnCargo(cargoRoot, ["fmt", "--all", "--check"], opts))
+  // rustfmt colours the diff whenever TERM is set, even into a pipe, and
+  // parseFmtCheck then finds no changed line: unformatted code read as "could not run".
+  const args = ["fmt", "--all", "--check", "--", "--color=never"];
+  return match(spawnCargo(cargoRoot, args, opts))
     .with({ status: "failed" }, (r): CargoResult => ({ status: "unavailable", reason: r.reason }))
     .with({ status: "done" }, (res): CargoResult => {
       const findings: RustFinding[] =

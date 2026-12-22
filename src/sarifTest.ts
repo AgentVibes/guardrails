@@ -464,7 +464,11 @@ function brokenRustBuild(tmp: string): void {
   const env = { CARGO_TARGET_DIR: join(tmp, "target") };
   const out = join(tmp, "rust.sarif");
   const verify = (): { status: number; run: Run } => {
-    const { status } = sh(dir, "node", [CLI, "verify", "--sarif", out], env);
+    // A TERM as in a real terminal: rustfmt used to colour its diff then.
+    const { status } = sh(dir, "node", [CLI, "verify", "--sarif", out], {
+      ...env,
+      TERM: "xterm-256color",
+    });
     return { status, run: parse(readFileSync(out, "utf8")) };
   };
   const built = verify().run;
@@ -474,6 +478,11 @@ function brokenRustBuild(tmp: string): void {
     lint !== undefined &&
       place(lint).region?.snippet?.text === "v.len() == 0" &&
       lint.properties.tool === "clippy",
+    built,
+  );
+  expect(
+    "unformatted Rust is a rustfmt finding, not a check that could not run",
+    results(built).some((r) => r.ruleId === "rustfmt") && built.invocations[0].executionSuccessful,
     built,
   );
   write(dir, { "src/lib.rs": "pub fn broken() -> i32 {\n    missing()\n}\n" });

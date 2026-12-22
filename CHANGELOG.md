@@ -9,6 +9,9 @@
   is reported as not measured, and a run that scanned nothing replaces the old file.
   Text output, `--json` and exit codes are unchanged. Findings hidden by a suppression
   comment are not in the report yet. See README "SARIF". New test: `pnpm test:sarif`.
+- **Fix:** in a terminal, Rust code that is not formatted was reported as "rustfmt
+  could not be checked" (exit 2) instead of as findings: rustfmt colours its diff
+  whenever `TERM` is set, and the colour codes hid the changed lines.
 - **Fix:** the repository key in the recording database no longer contains the query
   of a remote URL (`https://host/owner/name.git?token=…`).
 
