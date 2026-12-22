@@ -65,7 +65,7 @@ All subcommands accept `--json`.
 `-` writes it to stdout in place of the text. The normal output, `--json` and
 the exit codes do not change, except that a report that cannot be written exits 2.
 
-- **Results** are exactly the findings `--json` lists, each with its place (line
+- **Results** are exactly the findings `--json` lists, then the hidden ones, each with its place (line
   and column, start and end, when the tool reports columns), the code there, a few
   lines around it, and the hash of the file. Columns count Unicode code points.
 - **`partialFingerprints["guardrailsFinding/v1"]`** recognises a finding after
@@ -78,8 +78,11 @@ the exit codes do not change, except that a report that cannot be written exits 
   as `measured` or `unavailable` with the reasons, and `executionSuccessful` is
   `false`. A run that scanned nothing (a broken config, a missing path) still
   replaces the file and has no `results` at all.
-- **Findings hidden by a suppression comment are not in the report yet**
-  (`suppressedFindings: "not-collected"`); the comments are, in `overrides`.
+- **Findings hidden by a comment** (`ast-grep-ignore`, also in its JSX form) have one
+  entry in `suppressions`, with the comment's line and its reason; the others have an
+  empty list. Leave the hidden ones out when you count problems. `suppressedFindings`
+  says for which tools they were looked for: what Rust's `#[allow]` and `#[expect]`
+  hide is `unavailable`, and only the attributes themselves are listed, in `overrides`.
 
 The report contains source code and the absolute path of the checkout. Credentials
 in the remote's URL are left out. Add the file to `.gitignore`.

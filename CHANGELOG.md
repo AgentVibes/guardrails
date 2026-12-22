@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.2 (2026-12-22)
+
+- **`verify --sarif` also reports the findings a comment hides.** They come after the
+  others, with `suppressions`: the comment's line and its reason. They are found by a
+  second scan of a temporary copy in which the comments do not work, so only the files
+  that have such a comment are scanned twice, and only for a SARIF report. What Rust's
+  `#[allow]` and `#[expect]` hide is reported as not measured. Text output, `--json`
+  and exit codes are unchanged. New test: `pnpm test:sarif-hidden`.
+- **Fix:** a rule directory with a comment after it in `sgconfig.yml`
+  (`- .ast-grep/rules # ours`) was taken for a missing one, so a checkout without
+  `node_modules` could not be scanned with the running package's rules.
+
 ## 0.5.1 (2026-12-22)
 
 - **New option `guardrails verify --sarif FILE`:** also writes the run as SARIF

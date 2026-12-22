@@ -44,6 +44,7 @@ const Result = z.object({
       }),
     }),
   ]),
+  suppressions: z.array(z.unknown()).length(0),
   partialFingerprints: z.object({ "guardrailsFinding/v1": z.string() }),
   properties: z.object({
     tool: z.string(),

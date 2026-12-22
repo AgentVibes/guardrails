@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import type { Finding, Region, Severity } from "./findings.js";
 import { resolveTool } from "./toolResolve.js";
 
@@ -28,25 +28,50 @@ export interface AstGrepRow {
   metaText: (name: string) => string | undefined;
 }
 
+function runScan(
+  configPath: string,
+  targets: string[],
+  args: string[],
+  cwd: string,
+): SpawnSyncReturns<string> {
+  const [cmd, ...prefix] = resolveTool("ast-grep").argv;
+  if (cmd === undefined) throw new Error("empty ast-grep argv");
+  const res = spawnSync(
+    cmd,
+    // `--` ends option parsing, so a target can never be read as a flag.
+    [...prefix, "scan", "-c", configPath, ...args, "--", ...targets],
+    { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (res.error) throw res.error;
+  return res;
+}
+
+/**
+ * The files a scan with this config looks at, spelled as its findings spell
+ * them. Only ast-grep knows: ignore files, hidden directories, languages and
+ * the rules' own globs all have a say.
+ */
+export function scannedFiles(configPath: string, targets: string[]): string[] {
+  const args = ["--inspect", "entity", "--json=stream"];
+  const { stderr } = runScan(configPath, targets, args, process.cwd());
+  const listed = stderr.matchAll(/^sg: entity\|file\|(.+): language=/gm);
+  // An HTML file has one line for each language inside it.
+  const files = [...new Set([...listed].map((m) => m[1] ?? ""))];
+  const count = /^sg: summary\|file: scannedFileCount=(\d+)/m.exec(stderr)?.[1];
+  // This output is meant for people; the count shows whether we still read it right.
+  if (count === undefined || Number(count) !== files.length)
+    throw new Error("ast-grep did not list the files it scanned in the expected form");
+  return files;
+}
+
 /** Run `ast-grep scan -c <config> --json` and return structured matches. */
 export function scan(
   configPath: string,
   targets: string[],
   extraArgs: string[] = [],
+  cwd: string = process.cwd(),
 ): AstGrepRow[] {
-  const tool = resolveTool("ast-grep");
-  const [cmd, ...prefix] = tool.argv;
-  if (cmd === undefined) throw new Error("empty ast-grep argv");
-  const res = spawnSync(
-    cmd,
-    // `--` ends option parsing, so a target can never be read as a flag.
-    [...prefix, "scan", "-c", configPath, ...extraArgs, "--json", "--", ...targets],
-    {
-      encoding: "utf8",
-      maxBuffer: 256 * 1024 * 1024,
-    },
-  );
-  if (res.error) throw res.error;
+  const res = runScan(configPath, targets, [...extraArgs, "--json"], cwd);
   const out = res.stdout.trim();
   // Exit 0 = clean scan, 1 = the scan ran and found error-tier matches (stdout
   // carries them either way). Everything else means ast-grep never scanned:
@@ -91,8 +116,9 @@ export function scanFindings(
   configPath: string,
   targets: string[],
   extraArgs: string[] = [],
+  cwd: string = process.cwd(),
 ): Finding[] {
-  return scan(configPath, targets, extraArgs)
+  return scan(configPath, targets, extraArgs, cwd)
     .filter((r) => r.severity === "error" || r.severity === "warning")
     .map((r) => ({
       rule: r.ruleId,
