@@ -19,6 +19,8 @@ import { hasLanguage, type LanguageId, resolveLanguages } from "./lang/languages
 import { rustDiffFindings } from "./lang/rust/rustFindings.js";
 import { OverrideConfigError } from "./overrideDeclarations.js";
 import { collectOverrides } from "./overrides.js";
+import { NpmConfigError } from "./pack/config.js";
+import { packageJsonDiff } from "./pack/diffRules.js";
 import { ruleFixtureFilter, rulesConfig } from "./packagePaths.js";
 import { type RunCollector, recordLanguageFindings } from "./record/record.js";
 import { dedupeFindings, repoCanonFallback, repoOnlyConfigs, ruleConfigs } from "./repoRules.js";
@@ -162,6 +164,12 @@ export function runVerifyDiffCollect(
     unavailable: [],
     counts: isTs ? { typescript: ts.violations.length } : {},
   };
+  if (isTs) {
+    const manifests = packageJsonDiff(cwd, rung);
+    result.violations = [...result.violations, ...manifests.violations];
+    if (result.filesScanned >= 0) result.filesScanned += manifests.filesScanned;
+    result.counts.typescript = result.violations.length;
+  }
   if (hasLanguage(languages, "rust")) {
     let real = cwd;
     try {
@@ -259,7 +267,8 @@ export function runVerifyDiff(base: string | undefined, json: boolean, run: RunC
       err instanceof SeverityConfigError ||
       err instanceof AstGrepConfigError ||
       err instanceof ScreenScopeError ||
-      err instanceof FileSlocConfigError
+      err instanceof FileSlocConfigError ||
+      err instanceof NpmConfigError
     ) {
       run.findings = { status: "unavailable", reason: err.message };
       console.error(`guardrails verify-diff: ${err.message}`);

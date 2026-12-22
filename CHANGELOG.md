@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 (2026-12-22)
+
+npm packages are checked the way another project gets them.
+
+- **New command `guardrails pack [names…]`.** It packs every publishable package of
+  the workspace (or the named ones), reads the tarball, runs publint and Are the
+  Types Wrong, then installs the tarball into an empty project, imports every
+  export in Node and type-checks it. It reports undeclared and unused
+  dependencies, missing files, shipped tests, exact versions of the repository's own
+  packages and of peers, `react`/`mobx`/public `zod` outside `peerDependencies`,
+  and a wrong registry. A public package's tarball also goes through the leak scan,
+  `dist` included. `--release` fails when the version is already published. The
+  consumer project needs `publint` and `@arethetypeswrong/cli` in its
+  devDependencies; without them the command exits 2.
+- **New table `[npm]` in `.agentvibes/project.toml`:** `visibility`, `registry`, and per
+  package `runtime`, `status`, `use_when` and `allow` (rule → reason).
+- **`verify-diff` and `hook-stop` judge new `package.json` lines** by the rules that need
+  no build: exact ranges, singletons and the registry.
+- **On upgrade:** nothing changes in a repository without an `[npm]` table.
+- New test: `pnpm test:pack`. It needs the npm registry.
+
 ## 0.4.10 (2026-12-22)
 
 Three rules against re-renders that MobX should decide, not React.

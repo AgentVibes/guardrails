@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { LEAK_PATTERNS, type LeakPattern } from "./leakPatterns.js";
 import { loadPlugin, resolvePluginName } from "./pluginResolve.js";
 import { readTomlTable } from "./tomlTable.js";
@@ -42,6 +42,8 @@ interface LoadedPatterns {
 }
 
 class PatternLoadError extends Error {}
+/** The scan could not run: no verdict, exit 2. */
+export class LeakScanError extends Error {}
 
 /**
  * Pattern-file format: one pattern per line, `#` comments and blanks skipped.
@@ -115,7 +117,12 @@ function isTextFile(buf: Buffer): boolean {
 
 // lstat, never following symlinks: a symlinked foreign tree is not this
 // repo's content (fileWalk.ts records the incident that taught this).
-function walk(path: string, out: string[], exemptFiles: Set<string>): void {
+function walk(
+  path: string,
+  out: string[],
+  exemptFiles: Set<string>,
+  skip: ReadonlySet<string> = SKIP_DIRS,
+): void {
   let st: ReturnType<typeof lstatSync>;
   try {
     st = lstatSync(path);
@@ -128,8 +135,8 @@ function walk(path: string, out: string[], exemptFiles: Set<string>): void {
   }
   if (!st.isDirectory()) return;
   for (const entry of readdirSync(path)) {
-    if (SKIP_DIRS.has(entry)) continue;
-    walk(join(path, entry), out, exemptFiles);
+    if (skip.has(entry)) continue;
+    walk(join(path, entry), out, exemptFiles, skip);
   }
 }
 
@@ -137,9 +144,10 @@ export function scanForLeaks(
   targets: string[],
   patterns: LeakPattern[],
   exemptFiles: Set<string>,
+  skip: ReadonlySet<string> = SKIP_DIRS,
 ): LeakFinding[] {
   const files: string[] = [];
-  for (const t of targets) walk(t, files, exemptFiles);
+  for (const t of targets) walk(t, files, exemptFiles, skip);
 
   const findings: LeakFinding[] = [];
   for (const file of files) {
@@ -194,6 +202,34 @@ function runGitleaks(target: string): GitleaksResult {
     ok: false,
     detail: `gitleaks ${tool.version}: findings\n${res.stdout.slice(0, 4000)}${res.stderr.slice(0, 2000)}`,
   };
+}
+
+/**
+ * The scan of an unpacked package for `guardrails pack`: `dist` is what ships,
+ * so nothing is skipped, and paths come back relative to the package.
+ */
+export async function scanPacked(
+  root: string,
+  dir: string,
+  patternsFile: string | undefined,
+): Promise<LeakFinding[]> {
+  if (patternsFile !== undefined && !existsSync(patternsFile)) {
+    throw new LeakScanError(`--patterns file not found: ${patternsFile}`);
+  }
+  let loaded: LoadedPatterns;
+  try {
+    loaded = await loadPatterns(root, patternsFile === undefined ? [] : [patternsFile]);
+  } catch (err) {
+    throw new LeakScanError(err instanceof Error ? err.message : String(err));
+  }
+  const found = scanForLeaks([dir], loaded.patterns, new Set(), new Set()).map((f) => ({
+    ...f,
+    file: relative(dir, f.file),
+  }));
+  const gitleaks = runGitleaks(dir);
+  return gitleaks.ok
+    ? found
+    : [...found, { file: gitleaks.detail, line: 0, patternId: "gitleaks" }];
 }
 
 export async function runLeaks(

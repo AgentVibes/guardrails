@@ -48,6 +48,7 @@ All subcommands accept `--json`.
 |---|---|---|
 | `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, warning); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)) | 1 on any error-tier finding, else 2 when a check could not run |
 | `guardrails verify-diff [--base R]` | ratchet: error-tier findings on lines your diff ADDED vs merge-base; falls back to whole-file, then whole-tree — never to silence; also judges every file the diff grew against the [per-file length ratchet](#per-file-length-ratchet) | 1 on new findings only, else 2 when a check could not run |
+| `guardrails pack [names]` | checks built npm packages as another project gets them ([npm packages](#npm-packages)); `--release` also fails when the version is already published | 1 on any finding, 2 when a check could not run |
 | `guardrails doctor` | languages, tool versions + resolution route (cargo, clippy, rustfmt for Rust), ruleset SHA, config discovery, [wiring](#wiring) | 1 if a tool an enabled language needs is missing |
 | `guardrails init` | writes `sgconfig.yml`, `biome.json` (extends the preset), and a detected-and-materialized `[stack]` in `.agentvibes/project.toml`; for Rust, the lint table, `rust-toolchain.toml`, `clippy.toml` and the hooks ([Rust](#rust)) | 0 |
 | `guardrails metrics [paths]` | per-component (loc, hooks, props, observer, JSX depth, branching), per-file (sloc, context-cost) and per-project metrics; `--check` compares the GATED set against the committed `.guardrails/metrics.json` baseline (recomputes facts, never trusts the file); `--update-baseline` tightens it (2% hysteresis, never loosens without `--force`); a gated metric the baseline has no entry for (the file predates the release that gated it) is reported as not yet gated instead of failing, and `--update-baseline` adopts its current value; `--snapshot` appends a JSONL trend row. Both `--check` and `--update-baseline` also run the [per-file length ratchet](#per-file-length-ratchet) | 1 on ratchet regression, 2 when `--check` finds no baseline or the length threshold is invalid |
@@ -76,6 +77,49 @@ count (no rule yet). `loading_boolean_shapes` is deliberately NOT the
 where the outcome is recorded twice (loading flag + second outcome/payload
 field), while the metric also counts lone boolean progress-flag declarations
 (`loading = false` class fields) — the wider Resource<T> migration target.
+
+## npm packages
+
+A package can pass every check in its own repository and still break after `npm install`: there, the
+workspace provides what the package forgot to declare. `guardrails pack` checks the packed files instead.
+
+```toml
+# .agentvibes/project.toml
+[npm]
+visibility = "private"                          # private | public
+registry = "https://npm.example.com/"           # every package's publishConfig.registry must be this
+
+[npm.packages."@acme/widgets"]                  # optional, per package
+runtime = "react-native"                        # node (default) | browser | react-native
+status = "stable"                               # experimental | stable | deprecated, for a catalog
+use_when = "A screen needs our standard controls"
+
+[npm.packages."@acme/widgets".allow]
+pack-exact-range = "The meta-package pins one matching set"
+```
+
+Build first, then run `guardrails pack`. Add `publint` and `@arethetypeswrong/cli` to devDependencies.
+
+| rule | what is wrong |
+|---|---|
+| `pack-undeclared-dependency` | a packed file imports a package that is not declared; imports are read from the syntax tree, so example code in a string does not count |
+| `pack-unused-dependency` | a dependency that no packed file imports |
+| `pack-missing-file`, `pack-no-entry` | `exports`, `main`, `types` or `bin` names a file that is not packed, or there is no entry at all |
+| `pack-ships-tests` | test files in the package |
+| `pack-exact-range` | a sibling package or a peer pinned to one version (`workspace:*` is published as one) |
+| `pack-singleton-dependency` | `react`, `react-dom`, `react-native` or `mobx` in `dependencies`, or `zod` there while the public types use it |
+| `pack-local-range` | `workspace:`, `link:`, `file:` or `catalog:` left in the packed manifest |
+| `pack-registry` | `publishConfig.registry` does not fit `[npm]` |
+| `pack-publint`, `pack-attw` | [publint](https://publint.dev) `--strict`, [Are the Types Wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io) |
+| `pack-install`, `pack-import`, `pack-types` | the tarball does not install, load in Node, or type-check in an empty project |
+| `pack-version-taken` | with `--release`: this version is already in the registry |
+| `leak:*` | public packages only: a [leak pattern](#leak-gate) in the packed files, `dist` included; cannot be allowed |
+
+A `browser` or `react-native` package is not imported, because plain Node cannot load it. The command
+prints that as «not run». An allowed rule is printed with its reason.
+
+`verify-diff` and `hook-stop` apply `pack-exact-range`, `pack-singleton-dependency` and `pack-registry`
+to the lines a diff adds to a `package.json`, in a repository that has an `[npm]` table.
 
 ## Per-file length ratchet
 
