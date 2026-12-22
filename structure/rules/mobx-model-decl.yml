@@ -1,0 +1,32 @@
+id: mobx-model-decl
+language: typescript
+severity: info
+# Same out-of-scope surface as component-decl: tests, stories and showcases.
+ignores:
+  - '**/*.test.ts'
+  - '**/*.spec.ts'
+  - '**/__tests__/**'
+  - '**/showcase/**'
+  - '**/*.stories.ts'
+utils:
+  # `abstract class` is a kind of its own, and `const X = class { … }` another.
+  any-class:
+    any:
+      - kind: class_declaration
+      - kind: abstract_class_declaration
+      - kind: class
+message: |
+  Marker rule: matches every class that calls make(Auto)Observable so the CLI
+  can measure its line span and count its getters (mobx-model-too-large).
+  Never reported directly (severity info).
+rule:
+  matches: any-class
+  has:
+    # A class nested in this one is a model of its own, not a part of this one.
+    stopBy:
+      matches: any-class
+    kind: call_expression
+    has:
+      field: function
+      kind: identifier
+      regex: '^make(Auto)?Observable$'

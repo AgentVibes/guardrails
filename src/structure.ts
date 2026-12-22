@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { scan } from "./astGrep.js";
 import type { Finding } from "./findings.js";
+import { mobxModelFindings } from "./mobxModelSize.js";
 import { structureConfig } from "./packagePaths.js";
 
 // Ported from defensive-errors check-structure.sh: ast-grep cannot count
@@ -13,6 +14,9 @@ import { structureConfig } from "./packagePaths.js";
 //
 // Components over 120 lines are errors, over 90 warnings.
 // Strict one component per file.
+//
+// The same scan carries the MobX model markers; their size check is in
+// mobxModelSize.ts and only ever warns.
 
 const MAX_LINES = Number(
   process.env.GUARDRAILS_MAX_COMPONENT_LINES ?? process.env.DE_MAX_COMPONENT_LINES ?? 120,
@@ -37,7 +41,8 @@ function suppressed(file: string, line: number, rule: string): boolean {
 }
 
 export function structureFindings(targets: string[]): Finding[] {
-  const decls = scan(structureConfig, targets).filter((r) => r.ruleId === "component-decl");
+  const rows = scan(structureConfig, targets);
+  const decls = rows.filter((r) => r.ruleId === "component-decl");
 
   const byFile = new Map<string, typeof decls>();
   for (const d of decls) {
@@ -46,7 +51,9 @@ export function structureFindings(targets: string[]): Finding[] {
     byFile.set(d.file, list);
   }
 
-  const findings: Finding[] = [];
+  const findings: Finding[] = mobxModelFindings(rows).filter(
+    (f) => !suppressed(f.file, f.line, f.rule),
+  );
   for (const [file, list] of byFile) {
     list.sort((a, b) => a.startLine - b.startLine);
     let folderReported = false;

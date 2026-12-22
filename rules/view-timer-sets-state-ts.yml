@@ -1,0 +1,119 @@
+# ── a timer that drives React state ────────────────────────────────────
+#
+# `setInterval(() => setNow(Date.now()), 1000)` in a component or hook keeps
+# time in React state: the component that holds it re-renders on every tick with
+# everything under it, the time cannot be read or tested without rendering, and
+# every copy solves start, stop and cleanup again.
+#
+# The setter is recognised by its DECLARATION, not by its name: the callback has
+# to mention an identifier that `const [_, setter] = useState(…)` declares in an
+# enclosing function. So `store.setX()`, an imported `setTheme()` and the setter
+# of a sibling component stay silent, and a setter named `tick` is still found.
+# The useState test hangs on the candidate identifier itself, because ast-grep
+# does not go back to a second candidate once a metavariable is bound: as two
+# separate clauses, only the first name in the callback would be tried.
+#
+# A callback passed by name (`requestAnimationFrame(tick)`) is followed to its
+# declaration in an enclosing function, one step. Not seen: a setter reached
+# through a second function, a setter received as a prop, a `dispatch` from
+# useReducer, and timers behind a custom hook (`useInterval`).
+#
+# Of nested timers only the one whose own callback sets state is reported.
+id: view-timer-sets-state-ts
+language: typescript
+severity: error
+ignores:
+  - '**/*.test.ts'
+  - '**/*.spec.ts'
+  - '**/__tests__/**'
+  - '**/showcase/**'
+  - '**/*.stories.ts'
+utils:
+  timer-call:
+    kind: call_expression
+    has:
+      field: function
+      regex: '^((window|globalThis|self)\.)?(setTimeout|setInterval|requestAnimationFrame)$'
+  state-setter:
+    kind: identifier
+    pattern: $SETTER
+    inside:
+      stopBy: end
+      kind: statement_block
+      has:
+        kind: lexical_declaration
+        has:
+          kind: variable_declarator
+          all:
+            - has:
+                field: name
+                kind: array_pattern
+                has:
+                  pattern: $SETTER
+                  follows:
+                    regex: '^,$'
+            - has:
+                field: value
+                kind: call_expression
+                has:
+                  field: function
+                  regex: '^(React\.)?useState$'
+  sets-state:
+    any:
+      - matches: state-setter
+      - has:
+          stopBy:
+            matches: timer-call
+          matches: state-setter
+message: |
+  A timer that sets React state. Time belongs in a store or model: make it an
+  observable there, let the model start and stop its own timer, and let the
+  component read it as an `observer`. Then only what reads the value re-renders,
+  and the behaviour is testable without rendering.
+    const [now, setNow] = useState(Date.now())
+    useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); … }, [])
+    → class ClockModel { now = Date.now(); start() { … } stop() { … } }
+      const Clock = observer(({ clock }) => <time>{clock.now}</time>)
+  Progress or a countdown: a `computed` over the observable time.
+  A toast: `shown` in the model that shows it, which also hides it.
+  Debounce: a `reaction` with `delay` in the store, not a delayed setter.
+  Pure motion: a CSS transition or animation, with no state at all.
+  CARVE-OUT: a one-off flag of a single leaf with no model behind it (a "Copied"
+  label) may keep its timer, marked with the reason:
+    // ast-grep-ignore: view-timer-sets-state-ts -- "Copied" label of one button
+  See the mobx-models skill.
+rule:
+  all:
+    - matches: timer-call
+    - has:
+        field: arguments
+        has:
+          any:
+            - matches: sets-state
+            # The callback is a name: look at the function it was declared as.
+            - all:
+                - kind: identifier
+                - pattern: $CALLBACK
+                - inside:
+                    stopBy: end
+                    kind: statement_block
+                    has:
+                      any:
+                        - kind: function_declaration
+                          all:
+                            - has:
+                                field: name
+                                pattern: $CALLBACK
+                            - has:
+                                field: body
+                                matches: sets-state
+                        - kind: lexical_declaration
+                          has:
+                            kind: variable_declarator
+                            all:
+                              - has:
+                                  field: name
+                                  pattern: $CALLBACK
+                              - has:
+                                  field: value
+                                  matches: sets-state
