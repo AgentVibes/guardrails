@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.10 (2026-12-22)
+
+Three rules against re-renders that MobX should decide, not React.
+
+- **New error `view-timer-sets-state` (+ `view-timer-sets-state-ts`):** a
+  `setTimeout`, `setInterval` or `requestAnimationFrame` callback that sets React
+  state. The setter is recognised by its `useState` declaration in the same
+  component or hook, not by its name, so `store.setX()` is not reported; a callback
+  passed by name is followed to its declaration. Time belongs in a store or model as
+  an observable. A one-off flag of a single leaf keeps its timer with
+  `// ast-grep-ignore: view-timer-sets-state -- <why>`.
+- **New error `force-render-state` (+ `force-render-state-ts`):**
+  `const [, x] = useState(…)` or `const [, x] = useReducer(…)`, state whose value is
+  thrown away to force a re-render.
+- **New warning `mobx-model-too-large`:** a class that calls `make(Auto)Observable`
+  with more than 250 lines or more than 12 getters. Part of the structure check;
+  it never fails a run. New test: `pnpm test:mobx-model-size`.
+- **On upgrade:** `verify` fails in a repo that already has either error;
+  `verify-diff` and the hooks look only at changed lines, as for every rule.
+
 ## 0.4.9 (2026-12-21)
 
 - **TypeScript 7.1: plain `typescript ^7.1.2` is now the recommendation.**

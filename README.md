@@ -46,7 +46,7 @@ All subcommands accept `--json`.
 
 | command | what | exit |
 |---|---|---|
-| `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)) | 1 on any error-tier finding, else 2 when a check could not run |
+| `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, warning); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)) | 1 on any error-tier finding, else 2 when a check could not run |
 | `guardrails verify-diff [--base R]` | ratchet: error-tier findings on lines your diff ADDED vs merge-base; falls back to whole-file, then whole-tree — never to silence; also judges every file the diff grew against the [per-file length ratchet](#per-file-length-ratchet) | 1 on new findings only, else 2 when a check could not run |
 | `guardrails doctor` | languages, tool versions + resolution route (cargo, clippy, rustfmt for Rust), ruleset SHA, config discovery, [wiring](#wiring) | 1 if a tool an enabled language needs is missing |
 | `guardrails init` | writes `sgconfig.yml`, `biome.json` (extends the preset), and a detected-and-materialized `[stack]` in `.agentvibes/project.toml`; for Rust, the lint table, `rust-toolchain.toml`, `clippy.toml` and the hooks ([Rust](#rust)) | 0 |
@@ -717,9 +717,13 @@ sqlite3 ~/.local/state/agentvibes/guardrails.sqlite \
 - `rules/__fixtures__/` — bad/good fixture pairs; `pnpm test:rules` asserts
   exact hit counts in both directions (a rule that fails to load fails the
   test — silence is not a pass).
-- `structure/` — the `component-decl` marker rule the CLI turns into
-  `react-multi-component` / `react-component-too-long` /
-  `react-component-needs-folder` findings.
+- `structure/` — marker rules for what ast-grep can find but not count. The CLI
+  turns `component-decl` into `react-multi-component` /
+  `react-component-too-long` / `react-component-needs-folder` findings, and
+  `mobx-model-decl` (+ its tsx twin) into `mobx-model-too-large`: a class that
+  calls `make(Auto)Observable` with more than 250 lines or more than 12 getters.
+  That one is always a warning: it never fails `verify` or `verify-diff`, and
+  `[severity]` cannot raise it.
 - `candidates/` — triaged in wave 2. Three source-app R-rules were promoted into
   `rules/`; the eight that remain are repo-local by decision, with the reason
   for each recorded in `candidates/README.md`. Still loaded nowhere.

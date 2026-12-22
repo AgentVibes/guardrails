@@ -1,0 +1,45 @@
+# ── state that nobody reads ────────────────────────────────────────────
+#
+# `const [, tick] = useState(0)` throws the value away and keeps the setter, so
+# the only thing it can do is re-render the component by hand. The data that
+# changed lives somewhere React and MobX do not see. A useReducer with its state
+# thrown away is the same thing (`const [, forceUpdate] = useReducer(n => n + 1, 0)`).
+#
+# Matches the empty first slot only. A named but unused value (`[_, tick]`) is
+# not reported.
+id: force-render-state-ts
+language: typescript
+severity: error
+ignores:
+  - '**/*.test.ts'
+  - '**/*.spec.ts'
+  - '**/__tests__/**'
+  - '**/showcase/**'
+  - '**/*.stories.ts'
+message: |
+  State whose value is thrown away: its setter exists only to force a re-render.
+  Something changes that the component reads but cannot observe. Make THAT an
+  observable (a field of the store or model, or a `computed`) and read it in an
+  `observer`; the re-render then happens by itself, and only where it is read.
+    const [, tick] = useState(0); player.onChange(() => tick((n) => n + 1))
+    → class PlayerModel { level = 0 }   // makeAutoObservable, set in an action
+      const Meter = observer(({ player }) => <meter value={player.level} />)
+  A source outside MobX (a browser API, a third-party object): write its value
+  into an observable from its event, or read it with `useSyncExternalStore`.
+  CARVE-OUT: rethrowing an async error into an error boundary
+  (`setError(() => { throw e })`) has no value to read; mark it with the reason:
+    // ast-grep-ignore: force-render-state-ts -- rethrows into the error boundary
+  See the mobx-models skill.
+rule:
+  kind: variable_declarator
+  all:
+    - has:
+        field: name
+        kind: array_pattern
+        regex: '^\[\s*,'
+    - has:
+        field: value
+        kind: call_expression
+        has:
+          field: function
+          regex: '^(React\.)?(useState|useReducer)$'

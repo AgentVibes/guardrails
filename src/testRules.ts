@@ -360,6 +360,31 @@ const EXPECTATIONS: Expectation[] = [
     hits: 14,
     goodSuffix: "retired-ui-scope/good.tsx",
   },
+  // ── React re-renders driven by hand instead of by an observable ──────────
+  {
+    rule: "view-timer-sets-state-ts",
+    badSuffix: "view-timer-sets-state/bad.ts",
+    hits: 9,
+    goodSuffix: "view-timer-sets-state/good.ts",
+  },
+  {
+    rule: "view-timer-sets-state",
+    badSuffix: "view-timer-sets-state/bad.tsx",
+    hits: 10,
+    goodSuffix: "view-timer-sets-state/good.tsx",
+  },
+  {
+    rule: "force-render-state-ts",
+    badSuffix: "force-render-state/bad.ts",
+    hits: 5,
+    goodSuffix: "force-render-state/good.ts",
+  },
+  {
+    rule: "force-render-state",
+    badSuffix: "force-render-state/bad.tsx",
+    hits: 6,
+    goodSuffix: "force-render-state/good.tsx",
+  },
 ];
 
 // A file that is deliberately out of scope — same offending code as the bad
