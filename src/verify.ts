@@ -1,7 +1,13 @@
 import { relative, resolve, sep } from "node:path";
 import { AstGrepConfigError, scanFindings } from "./astGrep.js";
 import { canonFallbackNote } from "./canonFallback.js";
-import { type Finding, formatFinding, hasErrors, isRustFinding } from "./findings.js";
+import {
+  type Finding,
+  formatFinding,
+  hasErrors,
+  isRustFinding,
+  withoutRegion,
+} from "./findings.js";
 import { dropJsxSuppressed } from "./jsxSuppress.js";
 import { hasLanguage, type LanguageId, resolveLanguages } from "./lang/languages.js";
 import { rustVerifyFindings } from "./lang/rust/rustFindings.js";
@@ -12,6 +18,7 @@ import { driftMessage, presetDrift } from "./presetDrift.js";
 import { type RunCollector, recordLanguageFindings, scopeOf } from "./record/record.js";
 import type { RunScope } from "./record/runRecord.js";
 import { dedupeFindings, repoCanonFallback, repoOnlyConfigs, ruleConfigs } from "./repoRules.js";
+import { newVerifyOutcome, type VerifyOutcome, writeSarif } from "./sarifOutput.js";
 import {
   dropScopeExempt,
   ScreenScopeError,
@@ -100,8 +107,42 @@ function typescriptUnavailable(
   run.findings = findings;
 }
 
-export function runVerify(targets: string[], json: boolean, run: RunCollector): number {
+/** What `verify` prints on stdout; `none` when the SARIF report itself goes there. */
+type Printed = "text" | "json" | "none";
+
+/**
+ * `sarif` names the file the SARIF report goes to ("-" = stdout). It is written
+ * whatever happens, a run that could not check anything included: a report left
+ * over from an earlier run would otherwise be read as this one's.
+ */
+export function runVerify(
+  targets: string[],
+  json: boolean,
+  run: RunCollector,
+  sarif?: string,
+): number {
   const paths = targets.length > 0 ? targets : ["."];
+  if (sarif === undefined)
+    return verifyOnce(paths, json ? "json" : "text", run, newVerifyOutcome(paths));
+  // Before the scan: the report names the code state the scan started from.
+  const outcome = newVerifyOutcome(paths, sarif);
+  let exitCode: number;
+  try {
+    exitCode = verifyOnce(paths, sarif === "-" ? "none" : json ? "json" : "text", run, outcome);
+  } catch (err) {
+    outcome.failure = err instanceof Error ? err.message : String(err);
+    writeSarif(sarif, outcome, 2);
+    throw err;
+  }
+  return writeSarif(sarif, outcome, exitCode) ? exitCode : 2;
+}
+
+function verifyOnce(
+  paths: string[],
+  print: Printed,
+  run: RunCollector,
+  outcome: VerifyOutcome,
+): number {
   const scope = scopeOf(paths);
 
   let languages: LanguageId[];
@@ -110,9 +151,11 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
   } catch (err) {
     if (!(err instanceof OverrideConfigError)) throw err;
     run.findings = { status: "unavailable", reason: err.message };
+    outcome.failure = err.message;
     console.error(`guardrails verify: ${err.message}`);
     return 2;
   }
+  outcome.languages = languages;
   const typescript = hasLanguage(languages, "typescript");
 
   // Preset drift is checked FIRST: a repo running its own biome
@@ -125,6 +168,7 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
     // Drift is exactly when wiring_preset must read 0, so wiring is still measured.
     if (run.recording)
       run.wiring = { status: "measured", scope: "full", data: detectWiring(process.cwd()) };
+    outcome.failure = driftMessage(drift);
     console.error(`guardrails verify: ${driftMessage(drift)}`);
     return 2;
   }
@@ -182,6 +226,7 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
       err instanceof AstGrepConfigError
     ) {
       run.findings = { status: "unavailable", reason: err.message };
+      outcome.failure = err.message;
       // These come from the TypeScript scan; an [[override]] table is not per language.
       if (!(err instanceof OverrideConfigError))
         typescriptUnavailable(run, scope, languages, err.message);
@@ -190,6 +235,9 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
     }
     throw err;
   }
+  outcome.findings = findings;
+  outcome.overrides = overrides;
+  outcome.unavailable = unavailable;
   const note = canonFallbackNote(repoCanonFallback(process.cwd()));
   if (note !== undefined) console.error(`guardrails verify: ${note}`);
   const errors = findings.filter((f) => f.severity === "error").length;
@@ -198,7 +246,7 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
   for (const u of unavailable)
     console.error(`guardrails verify: ${u.language} could not be checked: ${u.reason}`);
 
-  if (json) {
+  if (print === "json") {
     console.log(
       JSON.stringify(
         {
@@ -207,7 +255,7 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
           languages,
           errors,
           warnings,
-          findings,
+          findings: findings.map(withoutRegion),
           overrides,
           ...(unavailable.length > 0 ? { unavailable } : {}),
         },
@@ -215,7 +263,7 @@ export function runVerify(targets: string[], json: boolean, run: RunCollector): 
         2,
       ),
     );
-  } else {
+  } else if (print === "text") {
     for (const f of findings) console.log(formatFinding(f));
     const notRun =
       unavailable.length > 0 ? `; ${unavailable.length} check(s) could not run — not a pass` : "";

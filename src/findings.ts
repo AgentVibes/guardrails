@@ -24,6 +24,14 @@ export function toolOf(source: FindingSource): FindingTool {
     .exhaustive();
 }
 
+/** The exact place of a finding: 1-based, columns in Unicode code points, `endColumn` exclusive. */
+export interface Region {
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+}
+
 export interface Finding {
   rule: string;
   severity: Severity;
@@ -31,6 +39,14 @@ export interface Finding {
   line: number;
   message: string;
   source: FindingSource;
+  /** Known when the tool reports columns. For SARIF; `--json` leaves it out (withoutRegion). */
+  region?: Region | undefined;
+}
+
+/** The finding as `--json` prints it. */
+export function withoutRegion(f: Finding): Omit<Finding, "region"> {
+  const { region: _region, ...finding } = f;
+  return finding;
 }
 
 export function formatFinding(f: Finding): string {

@@ -12,6 +12,7 @@ import { runLeaks } from "./leaks.js";
 import { runMetrics } from "./metrics.js";
 import { runPack } from "./pack/pack.js";
 import { NOT_RECORDING, RunCollector, recordRun, resolveTarget } from "./record/record.js";
+import { newVerifyOutcome, writeSarif } from "./sarifOutput.js";
 import { runSnapshot } from "./snapshot.js";
 import { runProvidersCommand, runTask } from "./tasks/registry.js";
 import { isTaskVerb } from "./tasks/types.js";
@@ -26,7 +27,9 @@ Usage:
   guardrails verify [paths...]        scan with the bundled rule canon (+ text
                                       greps + react structure); in a Rust repo
                                       also cargo clippy + cargo fmt --check;
-                                      exit 1 on any error-tier finding
+                                      exit 1 on any error-tier finding;
+                                      --sarif FILE also writes the run as SARIF
+                                      2.1.0 (- = stdout)
   guardrails verify-diff [--base R]   added-lines ratchet vs merge-base; exit 1
                                       only on error-tier findings your diff added
   guardrails doctor                   languages, tool versions, ruleset SHA,
@@ -177,6 +180,16 @@ async function main(argv: string[]): Promise<number> {
     console.error("guardrails: --name requires a metric name");
     return 2;
   }
+  // Only `verify` owns --sarif, for the same reason; elsewhere it is an unknown option.
+  const sarif = command === "verify" ? takeValueFlag("--sarif") : undefined;
+  if (sarif === null || (sarif?.startsWith("-") === true && sarif !== "-")) {
+    console.error("guardrails: --sarif requires a file argument (- for stdout)");
+    return 2;
+  }
+  if (sarif === "-" && json) {
+    console.error("guardrails: --sarif - and --json both write to stdout; give --sarif a file");
+    return 2;
+  }
   const check = takeBoolFlag("--check");
   const updateBaseline = takeBoolFlag("--update-baseline");
   const force = takeBoolFlag("--force");
@@ -205,7 +218,10 @@ async function main(argv: string[]): Promise<number> {
   if (command === "verify" || command === "metrics" || command === "leaks") {
     const missing = filtered.filter((t) => !existsSync(t));
     if (missing.length > 0) {
-      console.error(`guardrails ${command}: no such file or directory: ${missing.join(" ")}`);
+      const reason = `no such file or directory: ${missing.join(" ")}`;
+      console.error(`guardrails ${command}: ${reason}`);
+      if (sarif !== undefined)
+        writeSarif(sarif, { ...newVerifyOutcome(filtered, sarif), failure: reason }, 2);
       return 2;
     }
   }
@@ -220,7 +236,7 @@ async function main(argv: string[]): Promise<number> {
   const started = performance.now();
   // ast-grep-ignore: non-exhaustive-match -- `command` is arbitrary CLI input (open string), not a closed union; the otherwise arm IS the unknown-subcommand error path
   const exitCode = match(command)
-    .with("verify", () => runVerify(filtered, json, run))
+    .with("verify", () => runVerify(filtered, json, run, sarif))
     .with("verify-diff", () => runVerifyDiff(base, json, run))
     .with("doctor", () => runDoctor(json))
     .with("init", () => runInit(json))

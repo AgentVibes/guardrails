@@ -110,6 +110,7 @@ function repoKeyCases(): void {
   const cases: [string, string | undefined][] = [
     ["https://github.com/Owner/Repo.git", "github.com/owner/repo"],
     ["https://x-access-token:secret@github.com/owner/repo", "github.com/owner/repo"],
+    ["https://github.com/owner/repo.git?token=secret", "github.com/owner/repo"],
     ["https://user@gitlab.example.com:8443/owner/repo.git/", "gitlab.example.com/owner/repo"],
     ["git@github.com:owner/repo.git", "github.com/owner/repo"],
     ["ssh://git@git.example.com:2222/owner/repo.git", "git.example.com/owner/repo"],
