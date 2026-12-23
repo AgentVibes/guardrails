@@ -12,8 +12,10 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { scanFindings, scannedFiles } from "./astGrep.js";
 import { relocatedConfig } from "./canonFallback.js";
 import { DIR_RULE } from "./componentDirFanout.js";
-import type { Finding, FindingTool } from "./findings.js";
+import { type Finding, type FindingTool, isRustFinding } from "./findings.js";
 import { hasLanguage, type LanguageId } from "./lang/languages.js";
+import { type RustHidden, rustHidden } from "./lang/rust/rustHidden.js";
+import { fromCwd, underPaths } from "./lang/rust/rustUnder.js";
 import { isPlaceholderReason } from "./overrideDeclarations.js";
 import { rulesConfig, structureConfig } from "./packagePaths.js";
 import { dedupeFindings, repoOnlyConfigs, ruleConfigs } from "./repoRules.js";
@@ -32,8 +34,10 @@ import { inVerifyScope } from "./verifyScope.js";
 const DIRECTIVE = "ast-grep-ignore";
 const DEFUSED = "ast-grep-ignor_";
 
-/** The comment that hides a finding. */
+/** The comment or attribute that hides a finding. */
 export interface Suppression {
+  /** Relative to the working directory; not always the file of the finding (`#![allow]` covers a crate). */
+  file: string;
   /** 1-based */
   line: number;
   reason: string | undefined;
@@ -164,7 +168,7 @@ function suppressionOf(f: Finding, lines: readonly string[]): Suppression | unde
   if (lines[1]?.trim() === "") places.push(1);
   const found = places.flatMap((line) => directiveOn(lines, line) ?? []);
   const best = found.find((d) => names(d, f)) ?? found.find((d) => d.ids.length === 0);
-  return best === undefined ? undefined : { line: best.line, reason: best.reason };
+  return best === undefined ? undefined : { file: f.file, line: best.line, reason: best.reason };
 }
 
 function astGrepHidden(
@@ -212,6 +216,19 @@ function astGrepHidden(
     });
 }
 
+/** What `#[allow]` and `#[expect]` hide below the targets, with paths as in `shown`. */
+function rustUnderTargets(cwd: string, targets: string[], shown: readonly Finding[]): RustHidden {
+  const absolute = shown.filter(isRustFinding).map((f) => ({ ...f, file: resolve(cwd, f.file) }));
+  const { list, checks } = rustHidden(cwd, absolute, underPaths(cwd, targets));
+  return {
+    checks,
+    list: list.map(({ finding, suppression }) => ({
+      finding: { ...finding, file: fromCwd(cwd, finding.file) },
+      suppression: { ...suppression, file: fromCwd(cwd, suppression.file) },
+    })),
+  };
+}
+
 /**
  * Never throws: a report without the hidden findings is still a report, and it
  * says that they are missing and why.
@@ -222,19 +239,17 @@ export function hiddenFindings(
   shown: readonly Finding[],
 ): HiddenFindings {
   const tools: FindingTool[] = ["ast-grep", "guardrails"];
-  const rust: HiddenCheck[] = hasLanguage(languages, "rust")
-    ? [
-        {
-          tools: ["clippy", "rustc", "rustfmt"],
-          unavailable: "the Rust tools do not report what #[allow] and #[expect] hide",
-        },
-      ]
-    : [];
+  const rust = hasLanguage(languages, "rust")
+    ? rustUnderTargets(process.cwd(), targets, shown)
+    : { list: [], checks: [] };
   try {
     const list = astGrepHidden(process.cwd(), targets, hasLanguage(languages, "typescript"), shown);
-    return { list, checks: [{ tools, unavailable: undefined }, ...rust] };
+    return {
+      list: [...list, ...rust.list],
+      checks: [{ tools, unavailable: undefined }, ...rust.checks],
+    };
   } catch (err) {
     const unavailable = err instanceof Error ? err.message : String(err);
-    return { list: [], checks: [{ tools, unavailable }, ...rust] };
+    return { list: rust.list, checks: [{ tools, unavailable }, ...rust.checks] };
   }
 }

@@ -78,11 +78,13 @@ the exit codes do not change, except that a report that cannot be written exits 
   as `measured` or `unavailable` with the reasons, and `executionSuccessful` is
   `false`. A run that scanned nothing (a broken config, a missing path) still
   replaces the file and has no `results` at all.
-- **Findings hidden by a comment** (`ast-grep-ignore`, also in its JSX form) have one
-  entry in `suppressions`, with the comment's line and its reason; the others have an
-  empty list. Leave the hidden ones out when you count problems. `suppressedFindings`
-  says for which tools they were looked for: what Rust's `#[allow]` and `#[expect]`
-  hide is `unavailable`, and only the attributes themselves are listed, in `overrides`.
+- **Findings hidden in the source**, by a comment (`ast-grep-ignore`, also in its JSX
+  form) or by Rust's `#[allow]` and `#[expect]`, have one entry in `suppressions`, with
+  the place of the comment or attribute and its reason; the others have an empty list.
+  The place can be in another file: `#![allow]` in `lib.rs` covers the crate. Leave the
+  hidden ones out when you count problems. `suppressedFindings` says for which tools they
+  were looked for, and why not for the others: `rustfmt` does not tell what
+  `#[rustfmt::skip]` hides.
 
 The report contains source code and the absolute path of the checkout. Credentials
 in the remote's URL are left out. Add the file to `.gitignore`.

@@ -84,13 +84,16 @@ function mentionsTest(cond: string): boolean {
 }
 
 interface Allow {
+  /** `allow` or `expect`; false for `warn`, `deny` and `forbid`. */
+  lowers: boolean;
   lints: string[];
   reason: OverrideReason;
   /** The attribute only applies when compiling tests (`cfg_attr(test, …)`). */
   testOnly: boolean;
 }
 
-function allowsIn(
+/** Every lint-level call in an attribute, `cfg_attr` ones included. */
+function levelsIn(
   masked: string,
   original: string,
   from: number,
@@ -103,9 +106,10 @@ function allowsIn(
     const [cond, ...rest] = splitArgs(masked, call.args[0], call.args[1]);
     if (cond === undefined) return [];
     const isTest = testOnly || mentionsTest(masked.slice(cond[0], cond[1]));
-    return rest.flatMap(([a, b]) => allowsIn(masked, original, a, b, isTest));
+    return rest.flatMap(([a, b]) => levelsIn(masked, original, a, b, isTest));
   }
-  if (call.name !== "allow" && call.name !== "expect") return [];
+  const lowers = call.name === "allow" || call.name === "expect";
+  if (!lowers && !["warn", "deny", "forbid"].includes(call.name)) return [];
   const lints: string[] = [];
   let reason: string | undefined;
   for (const [a, b] of splitArgs(masked, call.args[0], call.args[1])) {
@@ -118,7 +122,7 @@ function allowsIn(
     }
     lints.push(piece.replace(/\s+/g, ""));
   }
-  return lints.length === 0 ? [] : [{ lints, reason: reasonOf(reason), testOnly }];
+  return lints.length === 0 ? [] : [{ lowers, lints, reason: reasonOf(reason), testOnly }];
 }
 
 /** [start, end) offsets of the item an outer attribute at `attrEnd` applies to. */
@@ -190,7 +194,8 @@ export function rustAllowOverrides(relPath: string, text: string): Override[] {
     // whole file (for tests/*.rs, the whole test crate): never narrow, so it
     // is listed even in test code, with its reason.
     const fileLevel = a.inner && braceDepth(masked, a.start) === 0;
-    for (const allow of allowsIn(masked, text, a.body[0], a.body[1], false)) {
+    for (const allow of levelsIn(masked, text, a.body[0], a.body[1], false)) {
+      if (!allow.lowers) continue;
       const relaxed = (inTest || allow.testOnly) && !fileLevel;
       // Narrow test relaxation: a test may switch a lint off when it says why.
       if (relaxed && allow.reason.status === "given") continue;
@@ -210,17 +215,132 @@ export function rustAllowOverrides(relPath: string, text: string): Override[] {
   return out;
 }
 
-/** Inline Rust overrides under `targets`; gitignored files (build output) are not the project's. */
-export function rustInlineOverrides(root: string, targets: string[]): Override[] {
-  const files = dropGitignored(
+/** What a lint-level attribute applies to. */
+export type AttributeScope =
+  /** An item, or the block an inner attribute is in: 1-based, both ends included. */
+  | { kind: "lines"; from: number; to: number }
+  /** `#![allow]` at the top of a file: that file and the modules below it. */
+  | { kind: "file" }
+  /** `#[allow] mod name;`: the file of that module. */
+  | { kind: "module"; name: string }
+  /** The same with `#[path = "…"]`, as written there. */
+  | { kind: "moduleAt"; path: string };
+
+export interface LevelAttribute {
+  /** `allow` or `expect`; false for `warn`, `deny` and `forbid`. */
+  lowers: boolean;
+  lints: string[];
+  reason: string | undefined;
+  /** 1-based */
+  line: number;
+  scope: AttributeScope;
+}
+
+// The attributes of the language and its tools; any other one is a macro.
+const BUILT_IN = new Set(
+  (
+    "allow expect warn deny forbid cfg cfg_attr doc inline cold must_use deprecated test ignore " +
+    "should_panic bench repr non_exhaustive path macro_use macro_export proc_macro proc_macro_derive " +
+    "proc_macro_attribute no_mangle export_name link link_name link_section link_ordinal used " +
+    "target_feature track_caller instruction_set global_allocator panic_handler automatically_derived " +
+    "feature no_std no_main no_implicit_prelude recursion_limit type_length_limit crate_name " +
+    "crate_type windows_subsystem debugger_visualizer unsafe"
+  ).split(" "),
+);
+
+/** First and last line (1-based) of every item that a macro in an attribute, `derive` too, rewrites or adds to. */
+export function macroLines(text: string): [number, number][] {
+  const masked = maskRust(text);
+  return attributes(masked).flatMap((a): [number, number][] => {
+    const path = /^\s*([\w:]+)/.exec(masked.slice(a.body[0], a.body[1]))?.[1];
+    if (a.inner || path === undefined || BUILT_IN.has(path)) return [];
+    if (/^(?:clippy|rustfmt|diagnostic|miri)::/.test(path)) return [];
+    return [[lineAt(masked, a.start), lineAt(masked, itemRange(masked, a.end) - 1)]];
+  });
+}
+
+/** Offset of the `{` around `offset`, or undefined at file level. */
+function enclosingBrace(masked: string, offset: number): number | undefined {
+  let depth = 0;
+  for (let i = offset - 1; i >= 0; i--) {
+    if (masked[i] === "}") depth++;
+    else if (masked[i] === "{" && depth-- === 0) return i;
+  }
+  return undefined;
+}
+
+/** The value of `#[path = "…"]` on the item that ends at `end`. */
+function pathOf(
+  masked: string,
+  original: string,
+  attrs: readonly Attribute[],
+  end: number,
+): string | undefined {
+  for (const a of attrs) {
+    const [from, to] = a.body;
+    if (a.inner || a.end > end || !/^\s*path\s*=/.test(masked.slice(from, to))) continue;
+    if (itemRange(masked, a.end) === end)
+      return stringValue(original.slice(masked.indexOf("=", from) + 1, to));
+  }
+  return undefined;
+}
+
+function scopeOf(
+  masked: string,
+  original: string,
+  attrs: readonly Attribute[],
+  a: Attribute,
+): AttributeScope {
+  if (a.inner) {
+    const open = enclosingBrace(masked, a.start);
+    return open === undefined
+      ? { kind: "file" }
+      : {
+          kind: "lines",
+          from: lineAt(masked, open),
+          to: lineAt(masked, closingBracket(masked, open)),
+        };
+  }
+  const end = itemRange(masked, a.end);
+  const module = /\bmod\s+(?:r#)?(\w+)\s*;$/.exec(masked.slice(a.end, end));
+  const path = module === null ? undefined : pathOf(masked, original, attrs, end);
+  if (path !== undefined) return { kind: "moduleAt", path };
+  return module?.[1] === undefined
+    ? { kind: "lines", from: lineAt(masked, a.start), to: lineAt(masked, end - 1) }
+    : { kind: "module", name: module[1] };
+}
+
+/** Every attribute in a file that sets a lint level, test code included. */
+export function levelAttributes(text: string): LevelAttribute[] {
+  if (!/\b(?:allow|expect|warn|deny|forbid)\s*\(/.test(text)) return [];
+  const masked = maskRust(text);
+  const attrs = attributes(masked);
+  return attrs.flatMap((a) =>
+    levelsIn(masked, text, a.body[0], a.body[1], false).map((l) => ({
+      lowers: l.lowers,
+      lints: l.lints,
+      reason: l.reason.status === "given" ? l.reason.text : undefined,
+      line: lineAt(text, a.start),
+      scope: scopeOf(masked, text, attrs, a),
+    })),
+  );
+}
+
+/** The .rs files under `targets`, absolute; gitignored files (build output) are not the project's. */
+export function rustFiles(root: string, targets: string[]): string[] {
+  return dropGitignored(
     collectFiles(
       targets.map((t) => resolve(root, t)),
       [".rs"],
     ),
     root,
   ).filter((f) => !rel(root, f).split("/").includes("target"));
+}
+
+/** Inline Rust overrides under `targets`. */
+export function rustInlineOverrides(root: string, targets: string[]): Override[] {
   const out: Override[] = [];
-  for (const file of files) {
+  for (const file of rustFiles(root, targets)) {
     let text: string;
     try {
       text = readFileSync(file, "utf8");

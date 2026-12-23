@@ -1,4 +1,3 @@
-import { relative, resolve, sep } from "node:path";
 import { AstGrepConfigError, scanFindings } from "./astGrep.js";
 import { canonFallbackNote } from "./canonFallback.js";
 import {
@@ -12,6 +11,7 @@ import { hiddenFindings } from "./hiddenFindings.js";
 import { dropJsxSuppressed } from "./jsxSuppress.js";
 import { hasLanguage, type LanguageId, resolveLanguages } from "./lang/languages.js";
 import { rustVerifyFindings } from "./lang/rust/rustFindings.js";
+import { rustUnder } from "./lang/rust/rustUnder.js";
 import { OverrideConfigError } from "./overrideDeclarations.js";
 import { collectOverrides, type Override } from "./overrides.js";
 import { rulesConfig } from "./packagePaths.js";
@@ -58,16 +58,6 @@ export function collectVerifyFindings(
   // JSX-form suppressions last: they are a per-line exemption like ast-grep's
   // own, and must not change which rules a scope stands down.
   return dropJsxSuppressed(inVerifyScope(findings, cwd), cwd);
-}
-
-/** Rust findings under `paths`, with paths relative to cwd like the TypeScript ones. */
-function rustUnder(cwd: string, paths: readonly string[], findings: Finding[]): Finding[] {
-  const roots = paths.map((p) => resolve(cwd, p));
-  return findings
-    .filter((f) =>
-      roots.some((r) => f.file === r || f.file.startsWith(r.endsWith(sep) ? r : r + sep)),
-    )
-    .map((f) => ({ ...f, file: relative(cwd, f.file).split(sep).join("/") }));
 }
 
 /**

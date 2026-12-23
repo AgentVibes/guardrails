@@ -132,7 +132,7 @@ function invocation(input: SarifInput): object {
  */
 function suppressions(
   input: SarifInput,
-  location: object,
+  locationOf: (file: string) => object,
   by: Suppression | undefined,
 ): { suppressions?: object[] } {
   if (input.hidden.checks.every((c) => c.unavailable !== undefined)) return {};
@@ -143,7 +143,10 @@ function suppressions(
         kind: "inSource",
         ...(by.reason === undefined ? {} : { justification: by.reason }),
         location: {
-          physicalLocation: { artifactLocation: location, region: { startLine: by.line } },
+          physicalLocation: {
+            artifactLocation: locationOf(by.file),
+            region: { startLine: by.line },
+          },
         },
       },
     ],
@@ -161,17 +164,22 @@ export function sarifLog(input: SarifInput): object {
   const files = [...new Set(findings.map((f) => read(f.file)))];
   const artifactIndex = new Map(files.map((s, i) => [s, i]));
 
+  const locationOf = (file: string): object => {
+    const source = read(file);
+    const index = artifactIndex.get(source);
+    return { ...source.location, ...(index === undefined ? {} : { index }) };
+  };
+
   const results = findings.map((f) => {
     const source = read(f.file);
     const { excerpt, ...code } = codeAt(source, f);
-    const artifactLocation = { ...source.location, index: artifactIndex.get(source) };
     return {
       ruleId: f.rule,
       ruleIndex: ruleIndex.get(f.rule),
       level: level(f.severity),
       message: { text: f.message },
-      locations: [{ physicalLocation: { artifactLocation, ...code } }],
-      ...suppressions(input, artifactLocation, hiddenBy.get(f)),
+      locations: [{ physicalLocation: { artifactLocation: locationOf(f.file), ...code } }],
+      ...suppressions(input, locationOf, hiddenBy.get(f)),
       partialFingerprints: { [FINGERPRINT]: prints.get(f) },
       properties: { tool: toolOf(f.source), ...(excerpt === undefined ? {} : { excerpt }) },
     };
