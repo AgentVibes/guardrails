@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-23)
 
 What Rust's `#[allow]` and `#[expect]` hide is in the SARIF report. Small MobX
 models, passed whole to small components.
@@ -20,11 +20,11 @@ models, passed whole to small components.
   attribute's place and reason in `suppressions`. clippy runs a second time and is told
   to report the lints these attributes name. A lint that would be off without the
   attribute too is left out, and so is what a macro allows in the code it writes, code
-  from a build script, and code that only `#[allow(dead_code)]` code calls. The attribute can be in another file (`#![allow]` in
-  `lib.rs`). If the second run fails or an answer cannot be explained,
+  from a build script, and code that only `#[allow(dead_code)]` code calls. The
+  attribute can be in another file (`#![allow]` in `lib.rs`). If the second run fails or an answer cannot be explained,
   `suppressedFindings` says `unavailable` and why, with two exceptions: `dead_code` and
-  `unfulfilled_lint_expectations` that no attribute explains are left out without a word. `#[rustfmt::skip]` stays not
-  measured. Only a SARIF report of a project with such attributes takes longer. New
+  `unfulfilled_lint_expectations` that no attribute explains are left out without a
+  word. `#[rustfmt::skip]` stays not measured. Only a SARIF report of a project with such attributes takes longer. New
   test: `pnpm test:rust-hidden`.
 - **Fix:** in a Rust file with the character literal `'\''`, the attributes after it were
   not read, so `#[allow]` and `#[expect]` there were missing from the overrides.
