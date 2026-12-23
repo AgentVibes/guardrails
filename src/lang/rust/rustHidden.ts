@@ -163,6 +163,8 @@ function hiddenInRoot(
   for (const [place, f] of found) {
     // Code that a build script wrote is not the project's: nobody can change it.
     if (known.has(place) || !sources.has(f.file)) continue;
+    // Said about an attribute, not about code, and forcing its lint can cause it.
+    if (f.rule === "unfulfilled_lint_expectations") continue;
     const verdict = judge(
       f,
       attributes,
