@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
   findBiomeDeclaration,
@@ -7,6 +7,7 @@ import {
   readOverrideDeclarations,
 } from "./overrideDeclarations.js";
 import { isPackageSource } from "./packagePaths.js";
+import { once } from "./runCache.js";
 import { TEST_PATH_GLOB } from "./testPaths.js";
 
 // Preset-drift guard. Consumers moved from 37 hand-rolled biome configs to
@@ -115,28 +116,26 @@ const SKIP_DIRS = new Set(["node_modules"]);
 
 /** Every biome config in the tree, repo-root-relative, excluding node_modules. */
 export function findBiomeConfigs(root: string): string[] {
+  return once(`biome-configs:${root}`, () => walkBiomeConfigs(root));
+}
+
+function walkBiomeConfigs(root: string): string[] {
   const out: string[] = [];
   const visit = (dir: string): void => {
-    let entries: string[];
+    let entries: Dirent[];
     try {
-      entries = readdirSync(dir);
+      entries = readdirSync(dir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
-      if (SKIP_DIRS.has(entry)) continue;
-      const path = join(dir, entry);
-      let st: ReturnType<typeof lstatSync>;
-      try {
-        st = lstatSync(path);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
         visit(path);
         continue;
       }
-      if (st.isFile() && (entry === "biome.json" || entry === "biome.jsonc")) {
+      if (entry.isFile() && (entry.name === "biome.json" || entry.name === "biome.jsonc")) {
         out.push(relative(root, path));
       }
     }

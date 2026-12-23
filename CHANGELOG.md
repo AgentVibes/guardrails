@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.1 (2026-12-23)
+
+`guardrails doctor` is faster in large repositories. What it says is the same.
+
+- **The tool versions are asked at the same time**, while the tree is read. In a Rust
+  project the three `cargo` questions no longer add up. A Rust tool that fails is asked
+  once more, alone.
+- **The tree is read once per run:** one walk for the TypeScript and the Rust override
+  scan, one listing of the Cargo manifests and of the `package.json` files, one search
+  for Biome configs.
+- **Ignored folders cost less, in `verify`, `verify-diff` and `metrics` too:** a folder
+  that git ignores as a whole (a vendored tree) is no longer checked file by file, and the
+  file walks no longer ask the file system about each name.
+- New test: `pnpm test:doctor`.
+
 ## 0.7.0 (2026-12-23)
 
 The README of a package links to its documentation and live preview, and the links stay right.

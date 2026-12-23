@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ImportDeclaration, Program } from "oxc-parser";
 import { isKind, type ParsedFile, parseFile } from "./oxcAst.js";
+import { once } from "./runCache.js";
 import { classifyLines } from "./sourceLines.js";
 
 // One definition of "a file's SLOC" for the whole toolkit: `metrics` reports
@@ -26,16 +28,49 @@ export const EXCLUDED_FILE = /\.(test|spec|stories)\.[jt]sx?$|__tests__|\/showca
  */
 export function dropGitignored(files: string[], cwd: string = process.cwd()): string[] {
   if (files.length === 0) return files;
+  // `check-ignore` takes over a second for 20,000 paths, and an ignored
+  // dependency folder holds that many. What is in a wholly ignored folder is
+  // ignored, so only the rest is asked about.
+  const folders = once(`ignored-folders:${cwd}`, () => ignoredFolders(cwd));
+  const asked = files.filter(
+    (f) => !(PRINTED_AS_IS.test(f) && folders.some((folder) => f.startsWith(folder))),
+  );
+  if (asked.length === 0) return asked;
   const res = spawnSync("git", ["check-ignore", "--stdin"], {
     cwd,
-    input: files.join("\n"),
+    input: asked.join("\n"),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
   // Outside a repo (or git missing) there is no ignore standard to apply.
   if (res.error || res.status === null || res.status > 1) return files;
   const ignored = new Set(res.stdout.split("\n").filter((l) => l !== ""));
-  return files.filter((f) => !ignored.has(f));
+  return asked.filter((f) => !ignored.has(f));
+}
+
+/**
+ * `check-ignore` prints any other path in quotes, which matches no file, so such
+ * a file stays in the list even when it is ignored. It is left to `check-ignore`.
+ */
+const PRINTED_AS_IS = /^[ !#-[\]-~]*$/;
+
+/**
+ * Folders under `cwd` that are ignored as a whole (git lists one with a tracked
+ * file in it file by file), each ending in a slash, as a path relative to `cwd`
+ * and as an absolute one. None outside a repository.
+ */
+function ignoredFolders(cwd: string): string[] {
+  const res = spawnSync(
+    "git",
+    ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+    { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  // ast-grep-ignore: silent-default-return -- no listing only means every path is asked about, and `check-ignore` reports a missing repository
+  if (res.error || res.status !== 0) return [];
+  return res.stdout
+    .split("\0")
+    .filter((p) => p.endsWith("/") && p !== "./")
+    .flatMap((p) => [p, `${join(cwd, p)}`]);
 }
 
 export function importDecls(program: Program): ImportDeclaration[] {
