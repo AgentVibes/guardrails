@@ -173,6 +173,9 @@ function hiddenInRoot(
     );
     if (verdict.kind === "off") continue;
     if (verdict.kind === "unexplained") {
+      // An item with `#[allow(dead_code)]` keeps what it calls alive. Forcing the lint ends
+      // that, and the callee is reported as well: it is used, and no attribute hides it.
+      if (f.rule === "dead_code") continue;
       // A macro brings its own `#[allow]`: not an attribute in this code. The code that
       // `#[tokio::main]` writes has the place of the function, so the item tells it.
       if (f.fromMacro || inMacroItem(f)) continue;

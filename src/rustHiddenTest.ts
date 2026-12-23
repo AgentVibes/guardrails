@@ -203,6 +203,25 @@ function withoutAttributes(files: Record<string, string>): Record<string, string
   );
 }
 
+function calledByAllowed(tmp: string): void {
+  const dir = join(tmp, "called");
+  write(dir, {
+    "Cargo.toml": '[package]\nname = "called"\nversion = "0.1.0"\nedition = "2021"\n',
+    "src/lib.rs":
+      "#[allow(dead_code)]\nfn kept() -> u8 {\n    helper()\n}\n\nfn helper() -> u8 {\n    1\n}\n",
+  });
+  const run = report(dir);
+  const got = hidden(run);
+  expect(
+    "code that only allowed dead code calls is not hidden itself",
+    same(
+      got.filter((l) => l.startsWith("dead_code")),
+      ["dead_code src/lib.rs:2 <- src/lib.rs:1 (none)"],
+    ) && run.properties.guardrails.suppressedFindings.every((c) => c.status === "measured"),
+    [got, run.properties.guardrails.suppressedFindings],
+  );
+}
+
 function everyForm(tmp: string): void {
   const dir = join(tmp, "example");
   write(dir, FILES);
@@ -430,6 +449,7 @@ function main(): number {
   try {
     names();
     everyForm(tmp);
+    calledByAllowed(tmp);
     workspace(tmp);
     notMeasured(tmp);
   } finally {
