@@ -22,7 +22,8 @@ models, passed whole to small components.
   attribute too is left out, and so is what a macro allows in the code it writes, code
   from a build script, and code that only `#[allow(dead_code)]` code calls. The attribute can be in another file (`#![allow]` in
   `lib.rs`). If the second run fails or an answer cannot be explained,
-  `suppressedFindings` says `unavailable` and why. `#[rustfmt::skip]` stays not
+  `suppressedFindings` says `unavailable` and why, with two exceptions: `dead_code` and
+  `unfulfilled_lint_expectations` that no attribute explains are left out without a word. `#[rustfmt::skip]` stays not
   measured. Only a SARIF report of a project with such attributes takes longer. New
   test: `pnpm test:rust-hidden`.
 - **Fix:** in a Rust file with the character literal `'\''`, the attributes after it were
