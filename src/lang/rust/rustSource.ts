@@ -77,7 +77,8 @@ export function maskRust(text: string): string {
       // A char literal ('x', '\n', '\u{1F600}') or a lifetime ('a). A lifetime
       // has no closing quote right after its first character.
       if (next === "\\") {
-        const end = text.indexOf("'", i + 2);
+        // Past the escaped character, which is a quote itself in '\''.
+        const end = text.indexOf("'", i + 3);
         const stop = end < 0 ? text.length : end;
         blank(chars, i + 1, stop);
         i = stop + 1;

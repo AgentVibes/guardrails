@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-Small MobX models, passed whole to small components.
+What Rust's `#[allow]` and `#[expect]` hide is in the SARIF report. Small MobX
+models, passed whole to small components.
 
 - **New warning `observer-plain-props`:** an `observer(…)` component whose props type,
   written in place, has fields of plain values and no model. Its parent reads the fields,
@@ -15,8 +16,20 @@ Small MobX models, passed whole to small components.
 - **`metrics --check` gates five more counts:** `observerPlainPropsCount`,
   `reactMultiComponent`, `reactComponentTooLong` (errors only), `mobxModelTooLarge` and
   `maxComponentsPerDir` (a folder may always grow to 25 files).
-- **On upgrade:** nothing fails. The three rules are warnings, and a baseline without the
-  new counts gets a notice until `guardrails metrics --update-baseline` adopts them.
+- **`verify --sarif` reports what `#[allow]` and `#[expect]` hide**, with the
+  attribute's place and reason in `suppressions`. clippy runs a second time and is told
+  to report the lints these attributes name. A lint that would be off without the
+  attribute too is left out, and so is what a macro allows in the code it writes, and
+  code from a build script. The attribute can be in another file (`#![allow]` in
+  `lib.rs`). If the second run fails or an answer cannot be explained,
+  `suppressedFindings` says `unavailable` and why. `#[rustfmt::skip]` stays not
+  measured. Only a SARIF report of a project with such attributes takes longer. New
+  test: `pnpm test:rust-hidden`.
+- **Fix:** in a Rust file with the character literal `'\''`, the attributes after it were
+  not read, so `#[allow]` and `#[expect]` there were missing from the overrides.
+- **On upgrade:** nothing fails. The three rules are warnings, and so are overrides that
+  only the fix above finds. A baseline without the new counts gets a notice until
+  `guardrails metrics --update-baseline` adopts them.
 
 ## 0.5.2 (2026-12-22)
 

@@ -340,13 +340,14 @@ function rustOnly(tmp: string): void {
   });
   const run = report(tmp, dir);
   expect(
-    "a Rust repo: its own rules are looked at, the Rust tools are said not to be",
+    "a Rust repo: its own rules are looked at, and the Rust tools",
     same(listed(run), ["no-one src/lib.rs:2 <- 1 (why)"]) &&
       same(
         run.properties.guardrails.suppressedFindings.map((c) => [c.tools[0], c.status]),
         [
           ["ast-grep", "measured"],
-          ["clippy", "unavailable"],
+          ["clippy", "measured"],
+          ["rustfmt", "measured"],
         ],
       ),
     run,

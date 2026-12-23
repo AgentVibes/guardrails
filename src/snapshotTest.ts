@@ -52,6 +52,8 @@ function repo(tree: Record<string, string>, origin = "git@example.com:demo/plain
     writeFileSync(join(dir, path), content);
   }
   git(dir, "init", "-q", "-b", "main");
+  // Its lock in .git comes and goes after a commit, and the cases compare listings.
+  git(dir, "config", "maintenance.auto", "false");
   git(dir, "remote", "add", "origin", origin);
   git(dir, "add", ".");
   git(dir, "commit", "-qm", "init");
