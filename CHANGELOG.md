@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 (2026-12-23)
 
 `guardrails doctor` is faster in large repositories. What it says is the same.
 
