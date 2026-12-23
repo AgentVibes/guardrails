@@ -15,6 +15,18 @@
   file walks no longer ask the file system about each name.
 - New test: `pnpm test:doctor`.
 
+## 0.7.0 (2026-12-23)
+
+The README of a package links to its documentation and live preview, and the links stay right.
+
+- **New fields `docs` and `preview`** in `[npm]` and `[npm.packages."<name>"]`. A package without
+  its own takes the repository's.
+- **New command `guardrails links`:** checks that each README has these links and that every
+  address opens. `--write` puts them into the README, in a block of its own.
+- **New rule `pack-readme-links`** in `pack`, `verify-diff` and `hook-stop`: the block is missing or
+  old. **New rule `pack-dead-link`** in `pack --release`: an address answers with an error.
+- **On upgrade:** nothing fails until a repository sets `docs` or `preview`.
+
 ## 0.6.0 (2026-12-23)
 
 What Rust's `#[allow]` and `#[expect]` hide is in the SARIF report. Small MobX
