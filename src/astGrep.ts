@@ -64,6 +64,19 @@ export function scannedFiles(configPath: string, targets: string[]): string[] {
   return files;
 }
 
+/** By file, then place. ast-grep's own order differs from run to run: it reads files in parallel. */
+function inOrder(a: AstGrepMatch, b: AstGrepMatch): number {
+  if (a.file !== b.file) return a.file < b.file ? -1 : 1;
+  const [x, y] = [a.range, b.range];
+  const by =
+    x.start.line - y.start.line ||
+    x.start.column - y.start.column ||
+    x.end.line - y.end.line ||
+    x.end.column - y.end.column;
+  if (by !== 0 || a.ruleId === b.ruleId) return by;
+  return a.ruleId < b.ruleId ? -1 : 1;
+}
+
 /** Run `ast-grep scan -c <config> --json` and return structured matches. */
 export function scan(
   configPath: string,
@@ -94,7 +107,7 @@ export function scan(
       `ast-grep produced unparsable JSON (exit ${res.status}). stdout starts:\n${out.slice(0, 500)}\nstderr:\n${res.stderr.slice(0, 2000)}`,
     );
   }
-  return parsed.map((m) => ({
+  return parsed.sort(inOrder).map((m) => ({
     ruleId: m.ruleId,
     file: m.file,
     startLine: m.range.start.line + 1,

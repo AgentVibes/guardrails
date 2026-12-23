@@ -27,6 +27,8 @@ models, passed whole to small components.
   test: `pnpm test:rust-hidden`.
 - **Fix:** in a Rust file with the character literal `'\''`, the attributes after it were
   not read, so `#[allow]` and `#[expect]` there were missing from the overrides.
+- **Fix:** the findings of `verify` were in another order on every run. They are sorted by
+  file and place now, so two reports of the same code are the same.
 - **On upgrade:** nothing fails. The three rules are warnings, and so are overrides that
   only the fix above finds. A baseline without the new counts gets a notice until
   `guardrails metrics --update-baseline` adopts them.

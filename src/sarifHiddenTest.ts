@@ -243,6 +243,25 @@ function restUnchanged(tmp: string, dir: string): void {
   );
 }
 
+function sameOrder(tmp: string): void {
+  const dir = join(tmp, "order");
+  const names = Array.from({ length: 80 }, (_, i) => `src/f${String(i).padStart(2, "0")}.ts`);
+  write(dir, {
+    "package.json": "{}\n",
+    ...Object.fromEntries(names.map((n) => [n, `f();\n${CATCH}\n${CATCH}\n`])),
+  });
+  const got = JsonReport.parse(JSON.parse(verify(tmp, dir, "--json").stdout)).findings;
+  const files = got.filter((f) => f.rule === "catch-empty").map((f) => f.file);
+  expect(
+    "findings are in the order of the files, not the order they were read in",
+    same(
+      files,
+      names.flatMap((n) => [n, n]),
+    ),
+    files,
+  );
+}
+
 function keepsFingerprints(tmp: string): void {
   const dir = join(tmp, "prints");
   const code = (comment: string): Record<string, string> => ({
@@ -364,6 +383,7 @@ function main(): number {
     if (git.status !== 0) throw new Error("git init failed");
     everyForm(tmp, dir);
     restUnchanged(tmp, dir);
+    sameOrder(tmp);
     keepsFingerprints(tmp);
     outOfScope(tmp);
     rightComment(tmp);
