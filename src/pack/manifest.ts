@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { listWorkspacePackages } from "../workspaces.js";
 
@@ -49,6 +49,22 @@ export function publishablePackages(root: string): Pkg[] {
   return dirs
     .map((dir) => ({ dir, manifest: readRootless(dir) }))
     .filter((p): p is Pkg => p.manifest !== undefined && !p.manifest.private);
+}
+
+export class UnknownPackageError extends Error {}
+
+/** The packages with these names or folder names; all of them when no name is given. */
+export function selectPackages(all: Pkg[], names: string[]): Pkg[] {
+  if (all.length === 0) throw new UnknownPackageError("no publishable package here");
+  if (names.length === 0) return all;
+  return names.map((name) => {
+    const found = all.find((p) => p.manifest.name === name || basename(p.dir) === name);
+    if (found === undefined) {
+      const known = all.map((p) => p.manifest.name).join(", ");
+      throw new UnknownPackageError(`no publishable package "${name}"; there are: ${known}`);
+    }
+    return found;
+  });
 }
 
 /** A workspace root may have no name; that one is not a package. */

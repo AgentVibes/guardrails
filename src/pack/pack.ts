@@ -1,17 +1,20 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { LeakScanError, scanPacked } from "../leaks.js";
-import { NpmConfigError, packageConfig, readNpmConfig } from "./config.js";
+import { NpmConfigError, packageConfig, packageLinks, readNpmConfig } from "./config.js";
 import { tryInConsumer } from "./consumer.js";
 import { inParallel, localBin, run } from "./exec.js";
+import { deadLinkFindings, LinkCheckError, readmeFindings } from "./links.js";
 import {
   entriesOf,
   type Manifest,
   type Pkg,
   publishablePackages,
   readManifest,
+  selectPackages,
   targetFiles,
+  UnknownPackageError,
 } from "./manifest.js";
 import { type PackFinding, packedFindings } from "./rules.js";
 
@@ -27,7 +30,7 @@ const PARALLEL = 4;
 export interface PackOptions {
   names: string[];
   json: boolean;
-  /** Also fail when this version is already in the registry. */
+  /** Also fail when this version is already in the registry or a link of [npm] is dead. */
   release: boolean;
   /** Extra leak patterns, as for `guardrails leaks --patterns`. */
   patternsFile: string | undefined;
@@ -40,18 +43,6 @@ interface PackReport {
   /** Broken on purpose, with the reason from `allow`. */
   allowed: (PackFinding & { reason: string })[];
   notRun: string[];
-}
-
-function select(all: Pkg[], names: string[]): Pkg[] {
-  if (names.length === 0) return all;
-  return names.map((name) => {
-    const found = all.find((p) => p.manifest.name === name || basename(p.dir) === name);
-    if (found === undefined) {
-      const known = all.map((p) => p.manifest.name).join(", ");
-      throw new PackError(`no publishable package "${name}"; there are: ${known}`);
-    }
-    return found;
-  });
 }
 
 /** The packages and every sibling they need, directly or through another sibling. */
@@ -142,8 +133,7 @@ async function checkAll(root: string, opts: PackOptions, tmp: string): Promise<P
     );
   }
   const all = publishablePackages(root);
-  const chosen = select(all, opts.names);
-  if (chosen.length === 0) throw new PackError("no publishable package here");
+  const chosen = selectPackages(all, opts.names);
   const siblings = new Set(all.map((p) => p.manifest.name));
 
   const tarballs = new Map<string, string>();
@@ -161,17 +151,21 @@ async function checkAll(root: string, opts: PackOptions, tmp: string): Promise<P
     const packed = readManifest(dir);
     const own = packageConfig(config, name);
     const consumer = { root, pkg, packed, own, tarballs, dir: join(work, "consumer") };
-    const [lint, installed, version, leaks] = await Promise.all([
+    const links = packageLinks(config, name);
+    const [lint, installed, version, leaks, dead] = await Promise.all([
       linters(pkg, tarball, packed),
       tryInConsumer(consumer),
       opts.release ? versionFindings(packed, root) : [],
       config.visibility === "public" ? scanPacked(root, dir, opts.patternsFile) : [],
+      opts.release ? deadLinkFindings(links, config.visibility) : [],
     ]);
     const found = [
       ...packedFindings({ dir, manifest: packed, config, siblings }),
       ...lint,
       ...installed.findings,
       ...version,
+      ...readmeFindings(dir, links),
+      ...dead,
       ...leaks.map((l) => ({ rule: `leak:${l.patternId}`, message: `${l.file}:${l.line}` })),
     ];
     return {
@@ -196,8 +190,9 @@ export async function runPack(opts: PackOptions): Promise<number> {
     else reports.forEach(print);
     return ok ? 0 : 1;
   } catch (err) {
-    if (err instanceof PackError || err instanceof NpmConfigError || err instanceof LeakScanError) {
-      console.error(`guardrails pack: ${err.message}`);
+    const known = [PackError, NpmConfigError, LeakScanError, LinkCheckError, UnknownPackageError];
+    if (known.some((type) => err instanceof type)) {
+      console.error(`guardrails pack: ${(err as Error).message}`);
       return 2;
     }
     throw err;

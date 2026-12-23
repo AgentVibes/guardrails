@@ -48,7 +48,8 @@ All subcommands accept `--json`.
 |---|---|---|
 | `guardrails verify [paths]` | full scan: rule canon + text-greps + structure (one component per file, 120-line error / 90-line warning; MobX model over 250 lines or 12 getters, folder with more than 25 component files, warnings); in a repo with Rust, also clippy and rustfmt ([Rust](#rust)). `--sarif FILE` also writes the run as [SARIF](#sarif) | 1 on any error-tier finding, else 2 when a check could not run |
 | `guardrails verify-diff [--base R]` | ratchet: error-tier findings on lines your diff ADDED vs merge-base; falls back to whole-file, then whole-tree — never to silence; also judges every file the diff grew against the [per-file length ratchet](#per-file-length-ratchet) | 1 on new findings only, else 2 when a check could not run |
-| `guardrails pack [names]` | checks built npm packages as another project gets them ([npm packages](#npm-packages)); `--release` also fails when the version is already published | 1 on any finding, 2 when a check could not run |
+| `guardrails pack [names]` | checks built npm packages as another project gets them ([npm packages](#npm-packages)); `--release` also fails when the version is already published or a link is dead | 1 on any finding, 2 when a check could not run |
+| `guardrails links [names]` | the README of each package has the documentation and preview links of `[npm]`, and every address opens ([npm packages](#npm-packages)); `--write` puts the links into the README | 1 on any finding, 2 when a site gives no answer |
 | `guardrails doctor` | languages, tool versions + resolution route (cargo, clippy, rustfmt for Rust), ruleset SHA, config discovery, [wiring](#wiring) | 1 if a tool an enabled language needs is missing |
 | `guardrails init` | writes `sgconfig.yml`, `biome.json` (extends the preset), and a detected-and-materialized `[stack]` in `.agentvibes/project.toml`; for Rust, the lint table, `rust-toolchain.toml`, `clippy.toml` and the hooks ([Rust](#rust)) | 0 |
 | `guardrails metrics [paths]` | per-component (loc, hooks, props, observer, JSX depth, branching), per-file (sloc, context-cost) and per-project metrics; `--check` compares the GATED set against the committed `.guardrails/metrics.json` baseline (recomputes facts, never trusts the file); `--update-baseline` tightens it (2% hysteresis, never loosens without `--force`); a gated metric the baseline has no entry for (the file predates the release that gated it) is reported as not yet gated instead of failing, and `--update-baseline` adopts its current value; `--snapshot` appends a JSONL trend row. Both `--check` and `--update-baseline` also run the [per-file length ratchet](#per-file-length-ratchet) | 1 on ratchet regression, 2 when `--check` finds no baseline or the length threshold is invalid |
@@ -132,11 +133,14 @@ workspace provides what the package forgot to declare. `guardrails pack` checks 
 [npm]
 visibility = "private"                          # private | public
 registry = "https://npm.example.com/"           # every package's publishConfig.registry must be this
+docs = "https://acme.example.com/docs"          # optional: for the packages that name no own docs or preview
 
 [npm.packages."@acme/widgets"]                  # optional, per package
 runtime = "react-native"                        # node (default) | browser | react-native
 status = "stable"                               # experimental | stable | deprecated, for a catalog
 use_when = "A screen needs our standard controls"
+docs = "https://acme.example.com/docs/widgets"
+preview = "https://acme.example.com/gallery"    # the page that shows the components live
 
 [npm.packages."@acme/widgets".allow]
 pack-exact-range = "The meta-package pins one matching set"
@@ -157,13 +161,31 @@ Build first, then run `guardrails pack`. Add `publint` and `@arethetypeswrong/cl
 | `pack-publint`, `pack-attw` | [publint](https://publint.dev) `--strict`, [Are the Types Wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io) |
 | `pack-install`, `pack-import`, `pack-types` | the tarball does not install, load in Node, or type-check in an empty project |
 | `pack-version-taken` | with `--release`: this version is already in the registry |
+| `pack-readme-links` | the README has no block with the `docs` and `preview` links of `[npm]`, or an old one |
+| `pack-dead-link` | with `--release`: a `docs` or `preview` address answers with an error; for a public package also when it leads to another site, such as a sign-in |
 | `leak:*` | public packages only: a [leak pattern](#leak-gate) in the packed files, `dist` included; cannot be allowed |
 
 A `browser` or `react-native` package is not imported, because plain Node cannot load it. The command
 prints that as «not run». An allowed rule is printed with its reason.
 
 `verify-diff` and `hook-stop` apply `pack-exact-range`, `pack-singleton-dependency` and `pack-registry`
-to the lines a diff adds to a `package.json`, in a repository that has an `[npm]` table.
+to the lines a diff adds to a `package.json`, in a repository that has an `[npm]` table. They report
+`pack-readme-links` for every package, because the edit that breaks a README is in `project.toml`.
+
+### Links in the README
+
+Write the address of the documentation and of the live preview in `[npm]`, then run
+`guardrails links --write`. It puts this block under the title of each README and changes nothing else:
+
+```md
+<!-- guardrails:links: from .agentvibes/project.toml, `guardrails links --write` -->
+[Documentation](https://acme.example.com/docs/widgets) · [Live preview](https://acme.example.com/gallery)
+<!-- /guardrails:links -->
+```
+
+When an address changes, change it in `[npm]` and run the command again; until then `verify-diff` fails.
+A site can also go away without a commit, so run `guardrails links` on a schedule or before a release.
+The registry shows the README of the last published version: publish to update it there.
 
 ## Per-file length ratchet
 
