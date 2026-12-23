@@ -10,6 +10,7 @@ import { runInit } from "./init.js";
 import { runIterate } from "./iterate.js";
 import { runLeaks } from "./leaks.js";
 import { runMetrics } from "./metrics.js";
+import { runLinks } from "./pack/links.js";
 import { runPack } from "./pack/pack.js";
 import { NOT_RECORDING, RunCollector, recordRun, resolveTarget } from "./record/record.js";
 import { newVerifyOutcome, writeSarif } from "./sarifOutput.js";
@@ -75,7 +76,10 @@ Usage:
                                       attw, install + import + typecheck in an
                                       empty project; needs [npm] in project.toml;
                                       --release also fails when the version is
-                                      already published
+                                      already published or a docs link is dead
+  guardrails links [names...]         the README of each package has the docs and
+                                      preview links of [npm], and they open;
+                                      --write puts them into the README
   guardrails deploy [args...]         hand off to the project's deploy plugin
                                       (guardrails-plugin-* dep, or [deploy]
                                       plugin= in .agentvibes/project.toml);
@@ -195,6 +199,7 @@ async function main(argv: string[]): Promise<number> {
   const force = takeBoolFlag("--force");
   const snapshot = takeBoolFlag("--snapshot");
   const release = command === "pack" && takeBoolFlag("--release");
+  const write = command === "links" && takeBoolFlag("--write");
 
   // `deploy` hands its args to a plugin verbatim, so its flags are not ours to
   // judge. Every other subcommand: `--help` is help, and any other leftover
@@ -254,6 +259,7 @@ async function main(argv: string[]): Promise<number> {
     )
     .with("leaks", () => runLeaks(filtered, json, patternsFile))
     .with("pack", () => runPack({ names: filtered, json, release, patternsFile }))
+    .with("links", () => runLinks({ names: filtered, json, write }))
     .with("snapshot", () => runSnapshot(filtered, json, run))
     .with("deploy", () => runDeploy(filtered, json))
     .with("hook-postedit", () => runHookPostedit())

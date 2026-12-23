@@ -9,7 +9,18 @@ import { z } from "zod";
 
 export class NpmConfigError extends Error {}
 
+/** Goes into a Markdown link as it is, so no spaces or brackets. */
+const Address = z.url({ protocol: /^https?$/ }).regex(/^[^\s()<>]+$/);
+
+const LinkFields = {
+  /** The documentation site, for the README and a catalog. */
+  docs: Address.optional(),
+  /** The page that shows the components live. */
+  preview: Address.optional(),
+};
+
 const PackageSchema = z.strictObject({
+  ...LinkFields,
   /** Where the package runs. Only a `node` package can be imported by plain Node. */
   runtime: z.enum(["node", "browser", "react-native"]).default("node"),
   status: z.enum(["experimental", "stable", "deprecated"]).optional(),
@@ -22,6 +33,8 @@ const PackageSchema = z.strictObject({
 const NpmSchema = z.strictObject({
   visibility: z.enum(["private", "public"]),
   registry: z.url().optional(),
+  /** For every package that does not name its own. */
+  ...LinkFields,
   packages: z.record(z.string(), PackageSchema).default({}),
 });
 
@@ -51,4 +64,12 @@ export function readNpmConfig(root: string): NpmConfig | undefined {
 
 export function packageConfig(config: NpmConfig, name: string): PackageConfig {
   return config.packages[name] ?? PackageSchema.parse({});
+}
+
+export type PackageLinks = Pick<PackageConfig, "docs" | "preview">;
+
+/** The package's own addresses, else those of the repository. */
+export function packageLinks(config: NpmConfig, name: string): PackageLinks {
+  const own = config.packages[name];
+  return { docs: own?.docs ?? config.docs, preview: own?.preview ?? config.preview };
 }
