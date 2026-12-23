@@ -222,7 +222,9 @@ export type AttributeScope =
   /** `#![allow]` at the top of a file: that file and the modules below it. */
   | { kind: "file" }
   /** `#[allow] mod name;`: the file of that module. */
-  | { kind: "module"; name: string };
+  | { kind: "module"; name: string }
+  /** The same with `#[path = "…"]`, as written there. */
+  | { kind: "moduleAt"; path: string };
 
 export interface LevelAttribute {
   /** `allow` or `expect`; false for `warn`, `deny` and `forbid`. */
@@ -267,7 +269,28 @@ function enclosingBrace(masked: string, offset: number): number | undefined {
   return undefined;
 }
 
-function scopeOf(masked: string, a: Attribute): AttributeScope {
+/** The value of `#[path = "…"]` on the item that ends at `end`. */
+function pathOf(
+  masked: string,
+  original: string,
+  attrs: readonly Attribute[],
+  end: number,
+): string | undefined {
+  for (const a of attrs) {
+    const [from, to] = a.body;
+    if (a.inner || a.end > end || !/^\s*path\s*=/.test(masked.slice(from, to))) continue;
+    if (itemRange(masked, a.end) === end)
+      return stringValue(original.slice(masked.indexOf("=", from) + 1, to));
+  }
+  return undefined;
+}
+
+function scopeOf(
+  masked: string,
+  original: string,
+  attrs: readonly Attribute[],
+  a: Attribute,
+): AttributeScope {
   if (a.inner) {
     const open = enclosingBrace(masked, a.start);
     return open === undefined
@@ -280,6 +303,8 @@ function scopeOf(masked: string, a: Attribute): AttributeScope {
   }
   const end = itemRange(masked, a.end);
   const module = /\bmod\s+(?:r#)?(\w+)\s*;$/.exec(masked.slice(a.end, end));
+  const path = module === null ? undefined : pathOf(masked, original, attrs, end);
+  if (path !== undefined) return { kind: "moduleAt", path };
   return module?.[1] === undefined
     ? { kind: "lines", from: lineAt(masked, a.start), to: lineAt(masked, end - 1) }
     : { kind: "module", name: module[1] };
@@ -289,13 +314,14 @@ function scopeOf(masked: string, a: Attribute): AttributeScope {
 export function levelAttributes(text: string): LevelAttribute[] {
   if (!/\b(?:allow|expect|warn|deny|forbid)\s*\(/.test(text)) return [];
   const masked = maskRust(text);
-  return attributes(masked).flatMap((a) =>
+  const attrs = attributes(masked);
+  return attrs.flatMap((a) =>
     levelsIn(masked, text, a.body[0], a.body[1], false).map((l) => ({
       lowers: l.lowers,
       lints: l.lints,
       reason: l.reason.status === "given" ? l.reason.text : undefined,
       line: lineAt(text, a.start),
-      scope: scopeOf(masked, a),
+      scope: scopeOf(masked, text, attrs, a),
     })),
   );
 }

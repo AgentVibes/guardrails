@@ -1,9 +1,12 @@
 import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, normalize, sep } from "node:path";
 import { match } from "ts-pattern";
 import { z } from "zod";
 import type { Finding, Region } from "../../findings.js";
 import type { CargoSelection, CargoTarget } from "./cargoConfig.js";
+import { outputLines } from "./outputLines.js";
 
 // Findings from `cargo clippy --message-format=json` and `cargo fmt --check`.
 //
@@ -37,8 +40,8 @@ export type RustFinding = Finding & {
   column: number;
   /** Absolute paths of the root files (`src/lib.rs`) of the crates it was found in. */
   crateRoots: string[];
-  /** Absolute path of the package's Cargo.toml; empty when cargo does not say. */
-  manifest: string;
+  /** Absolute paths of the Cargo.toml of the packages it was found in. */
+  manifests: string[];
   /** Its place is code that a macro wrote. */
   fromMacro: boolean;
 };
@@ -48,7 +51,7 @@ export function withoutColumn(f: RustFinding): Finding {
   const {
     column: _column,
     crateRoots: _crateRoots,
-    manifest: _manifest,
+    manifests: _manifests,
     fromMacro: _fromMacro,
     ...finding
   } = f;
@@ -58,6 +61,15 @@ export function withoutColumn(f: RustFinding): Finding {
 /** One key per distinct finding: rule, file, line, column and message. */
 export function rustFindingKey(f: RustFinding): string {
   return `${f.rule}\0${f.file}\0${f.line}\0${f.column}\0${f.message}`;
+}
+
+/** One finding that two crates have, such as a file both take in with `#[path]`. */
+export function foundAgain(a: RustFinding, b: RustFinding): RustFinding {
+  return {
+    ...b,
+    crateRoots: [...new Set([...a.crateRoots, ...b.crateRoots])],
+    manifests: [...new Set([...a.manifests, ...b.manifests])],
+  };
 }
 
 /** rustc's columns are already 1-based code points with an exclusive end. */
@@ -149,14 +161,14 @@ function under(root: string, file: string): boolean {
 export type ClippySeverity = "canon" | "clippy-level";
 
 export function parseClippyJson(
-  output: string,
+  output: string | Iterable<string>,
   cargoRoot: string,
   repoRoot: string,
   severity: ClippySeverity = "canon",
 ): CargoResult {
   const findings = new Map<string, RustFinding>();
   const errors: string[] = [];
-  for (const line of output.split("\n")) {
+  for (const line of typeof output === "string" ? output.split("\n") : output) {
     if (!line.startsWith("{")) continue;
     let raw: unknown;
     try {
@@ -202,16 +214,15 @@ export function parseClippyJson(
         source: code.startsWith("clippy::") ? "clippy" : "rustc",
         region: at.region,
         crateRoots: [],
-        manifest: parsed.data.manifest_path,
+        manifests: [],
         fromMacro: primary?.expansion !== undefined && primary.expansion !== null,
       };
       // --all-targets checks a lib twice (lib, lib test): the same finding twice.
       const same = findings.get(rustFindingKey(f));
       const crate = parsed.data.target?.src_path;
-      f.crateRoots = [
-        ...new Set([...(same?.crateRoots ?? []), ...(crate === undefined ? [] : [crate])]),
-      ];
-      findings.set(rustFindingKey(f), f);
+      f.crateRoots = crate === undefined ? [] : [crate];
+      f.manifests = [parsed.data.manifest_path];
+      findings.set(rustFindingKey(f), same === undefined ? f : foundAgain(same, f));
       continue;
     }
     if (d.level === "error" || d.level === "error: internal compiler error") {
@@ -301,6 +312,8 @@ function spawnCargo(
   cwd: string,
   args: string[],
   opts: CargoOptions,
+  /** An open file for the output, which is then not in `stdout`. */
+  output?: number,
 ):
   | { status: "done"; code: number; stdout: string; stderr: string }
   | { status: "failed"; reason: string } {
@@ -309,6 +322,7 @@ function spawnCargo(
   const res = spawnSync("cargo", args, {
     cwd,
     encoding: "utf8",
+    stdio: ["ignore", output ?? "pipe", "pipe"],
     maxBuffer: 512 * 1024 * 1024,
     env: { ...process.env, ...opts.env },
     ...(opts.timeoutMs === undefined
@@ -327,7 +341,7 @@ function spawnCargo(
   }
   if (res.signal !== null)
     return { status: "failed", reason: `cargo ${args[0]} was killed by ${res.signal}` };
-  return { status: "done", code: res.status ?? -1, stdout: res.stdout, stderr: res.stderr };
+  return { status: "done", code: res.status ?? -1, stdout: res.stdout ?? "", stderr: res.stderr };
 }
 
 /** The selection and target as cargo arguments: `--workspace --exclude web`, `-p web --target wasm32-…`. */
@@ -362,12 +376,32 @@ export function runClippy(cargoRoot: string, repoRoot: string, opts: CargoOption
     "warn",
     ...forced.flatMap((lint) => ["--force-warn", lint]),
   ];
-  return match(spawnCargo(cargoRoot, args, opts))
+  // Through a file: with forced lints a large workspace prints more than a buffer holds.
+  const dir = mkdtempSync(join(tmpdir(), "guardrails-clippy-"));
+  const fd = openSync(join(dir, "messages.jsonl"), "w+");
+  try {
+    return clippyResult(spawnCargo(cargoRoot, args, opts, fd), outputLines(fd), {
+      cargoRoot,
+      repoRoot,
+      severity: opts.severity,
+    });
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function clippyResult(
+  ran: ReturnType<typeof spawnCargo>,
+  lines: Iterable<string>,
+  at: { cargoRoot: string; repoRoot: string; severity: ClippySeverity },
+): CargoResult {
+  return match(ran)
     .with({ status: "failed" }, (r): CargoResult => ({ status: "unavailable", reason: r.reason }))
     .with(
       { status: "done" },
       (res): CargoResult =>
-        match(parseClippyJson(res.stdout, cargoRoot, repoRoot, opts.severity))
+        match(parseClippyJson(lines, at.cargoRoot, at.repoRoot, at.severity))
           .with({ status: "unavailable" }, (p) => p)
           .with(
             { status: "ran" },
@@ -400,7 +434,7 @@ export function runFmtCheck(cargoRoot: string, opts: CargoOptions): CargoResult 
               ...f,
               column: 0,
               crateRoots: [],
-              manifest: "",
+              manifests: [],
               fromMacro: false,
             }));
       // Exit 1 with diffs and a quiet stderr is "not formatted"; anything else

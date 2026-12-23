@@ -282,13 +282,22 @@ pub fn said(x: Option<i32>) -> i32 {
     x.unwrap()
 }
 
+#[allow(clippy::unwrap_used, reason = "shared")]
+#[path = "../shared.rs"]
+pub mod shared;
+
 #[makes::quiet]
 pub fn by_macro(x: Option<i32>) -> i32 {
     x.unwrap()
 }
 `,
+    "strict/shared.rs": "pub fn far(x: Option<i32>) -> i32 {\n    x.unwrap()\n}\n",
     "plain/Cargo.toml": manifest("plain", ""),
     "plain/src/lib.rs": `#![allow(clippy::pedantic)]\n${cast}
+#[allow(clippy::cast_possible_truncation, reason = "never on here")]
+#[path = "../../strict/shared.rs"]
+pub mod shared;
+
 #[allow(clippy::unwrap_used)]
 mod written {
     include!(concat!(env!("OUT_DIR"), "/written.rs"));
@@ -317,6 +326,7 @@ pub fn quiet(_: TokenStream, item: TokenStream) -> TokenStream {
     "each package by its own levels, and nothing for the #[allow] a macro writes",
     same(hidden(run), [
       "clippy::cast_possible_truncation strict/src/lib.rs:3 <- strict/src/lib.rs:1 (none)",
+      "clippy::unwrap_used strict/shared.rs:2 <- strict/src/lib.rs:11 (shared)",
       "clippy::unwrap_used strict/src/lib.rs:8 <- strict/src/lib.rs:6 (said here)",
     ]) && run.properties.guardrails.suppressedFindings.every((c) => c.status === "measured"),
     [hidden(run), run.properties.guardrails],

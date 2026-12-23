@@ -1,11 +1,11 @@
 import { readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { match } from "ts-pattern";
 import type { Finding } from "../../findings.js";
 import type { HiddenCheck, HiddenFinding, Suppression } from "../../hiddenFindings.js";
 import { type CargoRoot, cargoRoots, type Manifest } from "./cargoManifest.js";
 import { planCargoRuns } from "./cargoPlan.js";
-import { type RustFinding, runClippy, withoutColumn } from "./clippy.js";
+import { foundAgain, type RustFinding, runClippy, withoutColumn } from "./clippy.js";
 import { forcedLints } from "./forcedLints.js";
 import { coversLint, type LintNames, readLintNames, reportsByDefault } from "./lintNames.js";
 import { type LintTables, parseLintTables } from "./lintTable.js";
@@ -43,6 +43,13 @@ function covers(a: Attribute, f: RustFinding): boolean {
       const base = join(submodules(a.file, f.crateRoots.includes(a.file)), s.name);
       return f.file === `${base}.rs` || f.file.startsWith(base + sep);
     })
+    .with({ kind: "moduleAt" }, (s) => {
+      const file = resolve(dirname(a.file), s.path);
+      // Such a file has its modules beside it, as mod.rs does; only that name says they are its own.
+      return (
+        f.file === file || (basename(file) === "mod.rs" && f.file.startsWith(dirname(file) + sep))
+      );
+    })
     .exhaustive();
 }
 
@@ -57,7 +64,7 @@ function submodules(file: string, crateRoot: boolean): string {
 function width(a: Attribute, f: RustFinding): number {
   const lines = match(a.scope)
     .with({ kind: "lines" }, (s) => s.to - s.from)
-    .with({ kind: "module" }, () => 1e7)
+    .with({ kind: "module" }, { kind: "moduleAt" }, () => 1e7)
     .with({ kind: "file" }, () => 1e6)
     .exhaustive();
   // The farther up the module tree, the wider.
@@ -74,14 +81,15 @@ function judge(
   f: RustFinding,
   attributes: readonly Attribute[],
   names: LintNames,
-  tables: LintTables,
+  /** The levels of every package it was found in. */
+  tables: readonly LintTables[],
 ): Verdict {
   const around = attributes
     .filter((a) => a.lints.some((l) => coversLint(names, l, f.rule)) && covers(a, f))
     .sort((a, b) => width(a, f) - width(b, f));
   const raised = around.findIndex((a) => !a.lowers);
   const hiding = around.slice(0, raised < 0 ? around.length : raised)[0];
-  if (raised < 0 && !reportsByDefault(names, tables, f.rule)) return { kind: "off" };
+  if (raised < 0 && !tables.some((t) => reportsByDefault(names, t, f.rule))) return { kind: "off" };
   return hiding === undefined ? { kind: "unexplained" } : { kind: "hidden", by: hiding };
 }
 
@@ -139,7 +147,10 @@ function hiddenInRoot(
     });
     if (result.status === "unavailable") throw new Error(`the second clippy run: ${result.reason}`);
     for (const f of result.findings)
-      if (!plan.dropped(f.file) && wanted(f.file)) found.set(placeOf(f), f);
+      if (!plan.dropped(f.file) && wanted(f.file)) {
+        const same = found.get(placeOf(f));
+        found.set(placeOf(f), same === undefined ? f : foundAgain(same, f));
+      }
   }
   // Without this check a run that sees less would pass for "nothing hidden".
   const mine = shown.filter((f) => f.file.startsWith(r.manifest.dir + sep));
@@ -152,7 +163,12 @@ function hiddenInRoot(
   for (const [place, f] of found) {
     // Code that a build script wrote is not the project's: nobody can change it.
     if (known.has(place) || !sources.has(f.file)) continue;
-    const verdict = judge(f, attributes, names, tables.get(f.manifest) ?? {});
+    const verdict = judge(
+      f,
+      attributes,
+      names,
+      f.manifests.map((m) => tables.get(m) ?? {}),
+    );
     if (verdict.kind === "off") continue;
     if (verdict.kind === "unexplained") {
       // A macro brings its own `#[allow]`: not an attribute in this code. The code that
