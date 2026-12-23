@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync } from "node:fs";
+import { type Dirent, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { once } from "./runCache.js";
 
@@ -17,12 +17,23 @@ const SKIP_DIRS = new Set([
   ".claude",
 ]);
 
+/** The entries of `dir`; none when it was removed after its parent listed it. */
+function entriesOf(dir: string): Dirent[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw err;
+    return [];
+  }
+}
+
 /** Every regular file at or under `target`, skipped directories left out. Follows no symlink. */
 function filesUnder(target: string): string[] {
   const out: string[] = [];
   // A directory entry says what it is, so only the target itself is stat'ed.
   const visit = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    for (const entry of entriesOf(dir)) {
       if (SKIP_DIRS.has(entry.name)) continue;
       const path = join(dir, entry.name);
       if (entry.isDirectory()) visit(path);
