@@ -5,6 +5,7 @@ import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { isPlaceholderReason } from "./overrideDeclarations.js";
 import { toolchainConfig } from "./packagePaths.js";
+import { once } from "./runCache.js";
 import {
   hasNativeTypescriptSplit,
   installedPackageVersion,
@@ -156,6 +157,10 @@ function walkPackageJsons(root: string): string[] {
 }
 
 export function trackedPackageJsons(root: string): string[] {
+  return once(`package-jsons:${root}`, () => listPackageJsons(root));
+}
+
+function listPackageJsons(root: string): string[] {
   const res = spawnSync("git", ["-C", root, "ls-files", "-z"], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

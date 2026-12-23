@@ -8,20 +8,16 @@ import {
   languagesOrDetected,
   resolveLanguages,
 } from "./lang/languages.js";
-import {
-  RUST_TOOLS,
-  type RustToolName,
-  type RustToolReport,
-  rustToolReport,
-} from "./lang/rust/rustTools.js";
+import { startRustToolReports } from "./lang/rust/rustTools.js";
 import { OverrideConfigError } from "./overrideDeclarations.js";
 import { collectOverrides, type OverrideReport } from "./overrides.js";
 import { packageRoot, rulesDir, structureRulesDir } from "./packagePaths.js";
 import { driftMessage, presetDrift } from "./presetDrift.js";
 import { declaredRuleDirs } from "./repoRules.js";
+import { sharedRun } from "./runCache.js";
 import { hasNativeTypescriptSplit, readRootPackage } from "./tasks/resolveBinary.js";
 import { scanToolchain, ToolchainConfigError, type ToolchainReport } from "./toolchain.js";
-import { pinnedVersion, tryResolveTool } from "./toolResolve.js";
+import { pinnedVersion, type ResolvedTool, tryResolveToolAsync } from "./toolResolve.js";
 import { silentDepcruise, TS_SPLIT_NOTE } from "./typescriptChecks.js";
 import { detectWiring, type WiringReport } from "./wiring.js";
 
@@ -33,9 +29,8 @@ interface ToolReport {
   hint?: string;
 }
 
-function reportTool(name: string): ToolReport {
+function reportTool(name: string, resolved: ResolvedTool | undefined): ToolReport {
   const pin = pinnedVersion(name);
-  const resolved = tryResolveTool(name);
   if (resolved === undefined) {
     return {
       found: false,
@@ -151,7 +146,25 @@ function readToolchain(root: string): ToolchainRead {
   }
 }
 
-export function runDoctor(json: boolean, root: string = process.cwd()): number {
+/**
+ * Starts every version question at once and returns how to read the answers.
+ * They are the slow part of doctor, so the tree is read while they run.
+ */
+function startVersions(root: string, rust: boolean) {
+  const astGrep = tryResolveToolAsync("ast-grep");
+  const biome = tryResolveToolAsync("biome");
+  const mise = tryResolveToolAsync("mise");
+  const rustReports = rust ? startRustToolReports(root) : undefined;
+  return async () => ({
+    "ast-grep": reportTool("ast-grep", await astGrep),
+    biome: reportTool("biome", await biome),
+    mise: (await mise) !== undefined,
+    ...(rustReports !== undefined ? { rust: await rustReports() } : {}),
+  });
+}
+
+/** Everything doctor reads from the tree; the version questions are started here too. */
+function readRepo(root: string) {
   const version = (
     JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as { version: string }
   ).version;
@@ -161,6 +174,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
   const enabled = languagesOrDetected(root);
   const typescript = hasLanguage(enabled, "typescript");
   const rust = hasLanguage(enabled, "rust");
+  const versions = startVersions(root, rust);
   const overrides = readOverrides(root);
   const toolchain = readToolchain(root);
   const toolchainIssues = match(toolchain)
@@ -184,19 +198,8 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     package: { name: "@agentvibes/guardrails", version, root: packageRoot },
     node: process.version,
     languages,
-    tools: {
-      "ast-grep": reportTool("ast-grep"),
-      biome: reportTool("biome"),
-      mise: tryResolveTool("mise") !== undefined,
-      ...(rust
-        ? {
-            rust: Object.fromEntries(RUST_TOOLS.map((t) => [t, rustToolReport(root, t)])) as Record<
-              RustToolName,
-              RustToolReport
-            >,
-          }
-        : {}),
-    },
+    // Filled in after the await; named here to keep its place in the report.
+    tools: undefined,
     rulesetSha: rulesetSha(),
     typescriptSplit: typescript ? typescriptSplitNote(root) : { present: false as const },
     // A check that passes without checking anything: always an error, whatever
@@ -210,6 +213,14 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     toolchain,
     wiring,
   };
+  return { result, versions, typescript, toolchainIssues };
+}
+
+export async function runDoctor(json: boolean, root: string = process.cwd()): Promise<number> {
+  const { result: tree, versions, typescript, toolchainIssues } = sharedRun(() => readRepo(root));
+  const result = { ...tree, tools: await versions() };
+  const { version } = result.package;
+  const { languages, toolchain: toolchainRead } = result;
 
   if (json) {
     console.log(JSON.stringify(result, null, 2));
@@ -253,7 +264,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
   const rustFound = Object.values(result.tools.rust ?? {}).every((t) => t.found);
   const allFound = tsFound && rustFound && languages.status === "read";
   const drifted = result.presetDrift.findings.length > 0;
-  const toolchainFailed = match(toolchain)
+  const toolchainFailed = match(toolchainRead)
     .with({ status: "unreadable" }, () => true)
     .with(
       { status: "read" },
@@ -267,7 +278,7 @@ export function runDoctor(json: boolean, root: string = process.cwd()): number {
     console.error("guardrails doctor: ERROR — dependency-cruiser checks nothing (see above)");
   }
   if (toolchainFailed && !json) {
-    const summary = match(toolchain)
+    const summary = match(toolchainRead)
       .with({ status: "unreadable" }, (t) => t.error)
       .with({ status: "read" }, (t) =>
         [

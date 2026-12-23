@@ -4,6 +4,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { collectFiles } from "../../fileWalk.js";
+import { once } from "../../runCache.js";
 import { verifyExcludeRe } from "../../verifyExclude.js";
 
 // Cargo.toml as guardrails reads it: TOML only, never `cargo metadata`, so
@@ -122,6 +123,10 @@ function skipped(rel: string): boolean {
 
 /** Every Cargo.toml in the checkout, absolute: git's view (tracked + untracked, not ignored) when there is one. */
 function manifestPaths(root: string): string[] {
+  return once(`manifests:${root}`, () => listManifestPaths(root));
+}
+
+function listManifestPaths(root: string): string[] {
   const res = spawnSync(
     "git",
     [

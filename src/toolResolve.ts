@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { miseToml } from "./packagePaths.js";
+import { startCommand } from "./versionCommand.js";
 
 export interface ResolvedTool {
   /** argv prefix to run the tool, e.g. ["ast-grep"] or ["mise", "x", "ast-grep@0.45.2", "--", "ast-grep"]. */
@@ -28,7 +29,11 @@ function probe(argv: string[]): string | undefined {
   if (cmd === undefined) return undefined;
   const res = spawnSync(cmd, [...args, "--version"], { encoding: "utf8" });
   if (res.status !== 0 || res.error) return undefined;
-  return res.stdout.trim().split("\n")[0];
+  return firstLine(res.stdout);
+}
+
+function firstLine(stdout: string): string | undefined {
+  return stdout.trim().split("\n")[0];
 }
 
 /**
@@ -56,18 +61,22 @@ export function resolvedVersion(tool: string): string | undefined {
   return resolved.get(tool)?.version;
 }
 
-function resolveUncached(tool: string): ResolvedTool {
-  const direct = probe([tool]);
-  if (direct !== undefined) return { argv: [tool], via: "path", version: direct };
-
+/** The ways to run a tool, in the order they are tried. */
+function routes(tool: string): Pick<ResolvedTool, "argv" | "via">[] {
   const pin = pinnedVersion(tool);
   const spec = pin === undefined ? tool : `${tool}@${pin}`;
-  const viaMise = probe(["mise", "x", spec, "--", tool]);
-  if (viaMise !== undefined) {
-    return { argv: ["mise", "x", spec, "--", tool], via: "mise", version: viaMise };
-  }
+  return [
+    { argv: [tool], via: "path" },
+    { argv: ["mise", "x", spec, "--", tool], via: "mise" },
+  ];
+}
 
-  throw new ToolMissingError(tool, `mise use -g ${tool}@${pin ?? "latest"}`);
+function resolveUncached(tool: string): ResolvedTool {
+  for (const route of routes(tool)) {
+    const version = probe(route.argv);
+    if (version !== undefined) return { ...route, version };
+  }
+  throw new ToolMissingError(tool, `mise use -g ${tool}@${pinnedVersion(tool) ?? "latest"}`);
 }
 
 export function tryResolveTool(tool: string): ResolvedTool | undefined {
@@ -76,4 +85,16 @@ export function tryResolveTool(tool: string): ResolvedTool | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** `tryResolveTool` without blocking. The first question is asked before this returns. */
+export async function tryResolveToolAsync(tool: string): Promise<ResolvedTool | undefined> {
+  for (const route of routes(tool)) {
+    const [cmd = tool, ...args] = route.argv;
+    const res = await startCommand(cmd, [...args, "--version"]).answer();
+    const found = res.status === 0 && res.error === undefined;
+    const version = found ? firstLine(res.stdout) : undefined;
+    if (version !== undefined) return { ...route, version };
+  }
+  return undefined;
 }
