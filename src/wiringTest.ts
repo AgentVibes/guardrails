@@ -81,7 +81,90 @@ const CASES: Case[] = [
     name: "an empty repo is off",
     tree: { "a.ts": "export const a = 1;\n" },
     state: "off",
+    failing: [
+      "installed",
+      "sgconfig-canon",
+      "lint-script",
+      "ci",
+      "biome-runs",
+      "hook-postedit",
+      "hook-stop",
+    ],
+  },
+  {
+    // Biome alone says nothing about guardrails running: still off.
+    name: "a repo running only Biome is off, with biome-runs passing",
+    tree: {
+      "package.json": `${JSON.stringify({ name: "x", scripts: { lint: "biome check ." } })}\n`,
+      "a.ts": "export const a = 1;\n",
+    },
+    state: "off",
     failing: ["installed", "sgconfig-canon", "lint-script", "ci", "hook-postedit", "hook-stop"],
+  },
+  {
+    // The gap `doctor` let through: guardrails runs, Biome never does.
+    name: "lint of verify-diff alone fails biome-runs",
+    tree: { ...WIRED, "package.json": PKG({ lint: "guardrails verify-diff" }) },
+    state: "partial",
+    failing: ["biome-runs"],
+  },
+  {
+    // What `guardrails lint` does, written out: on, and no lint bypass in doctor.
+    name: "lint running Biome, verify-diff and doctor by hand is on",
+    tree: {
+      ...WIRED,
+      "package.json": PKG({
+        lint: "biome check . && guardrails verify-diff && guardrails doctor",
+      }),
+    },
+    state: "on",
+    failing: [],
+  },
+  {
+    name: "Biome in a workspace package's script passes biome-runs",
+    tree: {
+      ...WIRED,
+      "package.json": PKG({ lint: "guardrails verify-diff" }),
+      "packages/app/package.json": `${JSON.stringify({ name: "app", scripts: { check: "pnpm exec biome ci ." } })}\n`,
+    },
+    state: "on",
+    doctorState: "partial",
+    failing: [],
+  },
+  {
+    name: "a Biome run that rewrites files, or biome format, does not count",
+    tree: {
+      ...WIRED,
+      "package.json": PKG({
+        lint: "guardrails verify-diff",
+        format: "biome check --write .",
+        fmt: "biome format .",
+      }),
+    },
+    state: "partial",
+    failing: ["biome-runs"],
+  },
+  {
+    // With an oxlint config and no biome.json, `guardrails lint` runs oxlint.
+    name: "guardrails lint that picks oxlint does not run Biome",
+    tree: (() => {
+      const { "biome.json": _drop, ...rest } = WIRED;
+      return { ...rest, ".oxlintrc.json": "{}\n" };
+    })(),
+    state: "partial",
+    failing: ["biome-runs"],
+  },
+  {
+    name: "the reusable gate with biome: true passes biome-runs",
+    tree: {
+      ...WIRED,
+      "package.json": PKG({ lint: "guardrails verify-diff" }),
+      ".github/workflows/ci.yml":
+        "jobs:\n  g:\n    uses: AgentVibes/guardrails/.github/workflows/guardrails-gate.yml@v0\n    with:\n      biome: true\n",
+    },
+    state: "on",
+    doctorState: "partial",
+    failing: [],
   },
   {
     name: "everything wired and no override is on; the old hook form passes with a hint",
@@ -136,7 +219,7 @@ const CASES: Case[] = [
     },
     state: "partial",
     // `lint` → `lint:logic` → gate.sh is two levels; the detector follows one.
-    failing: ["lint-script", "ci"],
+    failing: ["lint-script", "ci", "biome-runs"],
     // A wrapper (opt-hook.sh) does its own no-op; it is not the old form.
     hinted: [],
   },
@@ -149,9 +232,8 @@ const CASES: Case[] = [
       ".gitlab-ci.yml": "lint:\n  script:\n    - pnpm run lint\n",
       ".github/workflows/ci.yml": "jobs: {}\n",
     },
-    state: "on",
-    doctorState: "partial",
-    failing: [],
+    state: "partial",
+    failing: ["biome-runs"],
   },
   {
     name: "sgconfig without the canon dir is partial",
@@ -174,7 +256,7 @@ const CASES: Case[] = [
       "package.json": `${JSON.stringify({ name: "not-guardrails", scripts: { lint: "guardrails verify-diff" } })}\n`,
     },
     state: "partial",
-    failing: ["installed", "sgconfig-canon"],
+    failing: ["installed", "sgconfig-canon", "biome-runs"],
   },
 ];
 

@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
+import { runsBiome, scriptReach } from "./biomeRuns.js";
 import { isPlaceholderReason } from "./overrideDeclarations.js";
 import { toolchainConfig } from "./packagePaths.js";
 import { once } from "./runCache.js";
@@ -275,6 +276,20 @@ function isTypescriptTooOld(
   return { flagged: false, detail: "" };
 }
 
+const RUNS_VERIFY_DIFF = /\bguardrails\s+verify-diff\b/;
+const RUNS_DOCTOR = /\bguardrails\s+doctor\b/;
+
+/**
+ * A `lint` that runs by hand what `guardrails lint` runs: Biome's checks,
+ * then verify-diff and doctor. Flagging it as a bypass buried the real one, a
+ * `lint` where Biome never runs, among identical warnings.
+ */
+function lintDoesGuardrailsLint(dir: string, scripts: Record<string, string>): boolean {
+  const text = scriptReach(dir, scripts, "lint");
+  if (/\bguardrails\s+lint\b/.test(text)) return false; // the ordinary check covers it
+  return runsBiome(text, dir) && RUNS_VERIFY_DIFF.test(text) && RUNS_DOCTOR.test(text);
+}
+
 function scanPackageJson(
   root: string,
   relPath: string,
@@ -289,6 +304,7 @@ function scanPackageJson(
   for (const verb of TASK_SCRIPT_VERBS) {
     const body = pkg.scripts[verb];
     if (body === undefined || body.trim() === "") continue;
+    if (verb === "lint" && lintDoesGuardrailsLint(dirname(absPath), pkg.scripts)) continue;
     if (!new RegExp(`\\bguardrails\\s+${verb}\\b`).test(body)) {
       out.push({
         kind: "script-bypass",

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0 (2026-12-26)
+
+`guardrails doctor` says when Biome runs nowhere. Before, a repository whose `lint` was
+`guardrails verify-diff` passed every wiring check, while Biome never ran and its errors
+piled up unseen.
+
+- **New wiring check `biome-runs`:** passes when a script in any tracked `package.json`,
+  or a CI file, runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` with Biome
+  as its linter, or calls the reusable gate with `biome: true`. `guardrails verify` and
+  `verify-diff` do not count: they never run Biome. A run that rewrites files
+  (`--write`, `--fix`) does not count either. The check alone does not lift a repository
+  out of `off`. It is recorded in `run_wiring`; `projects_latest` gets no column for it,
+  so the schema stays v2.
+- **No `lint` bypass warning for a `lint` that already does what `guardrails lint` does:**
+  Biome's checks, `guardrails verify-diff` and `guardrails doctor`, as this repository's own
+  `lint` does. The warning stays for a `lint` that misses any of the three.
+- **The reusable gate has a new input `biome`** (default `false`): it runs `biome ci .`. Off
+  by default, so moving `@v0` turns nobody red; turn it on once `biome check .` is clean.
+  The gate's self-test runs it.
+- **On upgrade:** repositories where Biome runs nowhere go from `on` to `partial` in
+  `doctor`. Exit codes do not change.
+
 ## 0.7.1 (2026-12-23)
 
 `guardrails doctor` is faster in large repositories. What it says is the same.

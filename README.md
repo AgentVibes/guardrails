@@ -242,6 +242,7 @@ jobs:
     uses: AgentVibes/guardrails/.github/workflows/guardrails-gate.yml@v0
     # with:
     #   leaks: true        # recommended for public repos
+    #   biome: true        # also run `biome ci .`; turn on once `biome check .` is clean
     #   base: origin/main  # override the merge-base ladder
 ```
 
@@ -249,6 +250,12 @@ It checks out with full history, installs the pinned toolchain via mise, runs
 `pnpm install --frozen-lockfile`, then BLOCKING `guardrails verify-diff` and
 `guardrails metrics --check` (skipped with a loud `::notice::` when the repo
 has no `.guardrails/metrics.json` baseline — never silently).
+
+Neither of those runs Biome. `biome: true` adds a BLOCKING `biome ci .` over the
+whole repo; Biome comes from the repo's `@biomejs/biome` devDependency or from
+a `biome <version>` line in `tool_versions`, and the step fails, saying so, when
+there is neither. It is off by default, so that moving `@v0` does not turn a
+repo with Biome debt red.
 
 Workspaces that reach outside their repo (`link:../<repo>/...` overrides,
 `../../<org>/<repo>` workspace globs) pass
@@ -486,18 +493,19 @@ code, `detectWiring(root)` from `@agentvibes/guardrails/wiring`):
 | `sgconfig-canon` | `sgconfig.yml` `ruleDirs` lists `node_modules/@agentvibes/guardrails/rules`, so editors and bare `ast-grep` runs see the canon |
 | `lint-script` | the `lint` or `check` script runs `guardrails verify\|verify-diff\|doctor\|metrics\|leaks`, directly, through one other package script, or through one file it runs (`scripts/lint/gate.sh`) |
 | `ci` | a file in `.github/workflows`, `.gitea/workflows` or `.gitlab-ci.yml` uses the reusable gate, runs guardrails, or runs the lint script that passed above |
+| `biome-runs` | Biome's checks run somewhere: a script in any tracked `package.json` (one level into the scripts and files it calls) or a CI file runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` with Biome as its linter, or calls the reusable gate with `biome: true`. `guardrails verify` and `verify-diff` do not run Biome, so a `lint` of `guardrails verify-diff` passes `lint-script` and fails here. A run that rewrites files (`--write`, `--fix`) does not count |
 | `hook-postedit` | `.claude/settings.json` has a `PostToolUse` hook whose command runs `guardrails hook-postedit`, through any wrapper; the old form without the install check passes with an `upgrade:` hint ([Agent hooks](#agent-hooks)) |
 | `hook-stop` | the same for a `Stop` hook and `guardrails hook-stop` |
 | `preset` | no undeclared biome preset drift |
 
 The state is `on` when every check passes AND the repo has no override of the
-canon (see "Overrides"); `off` when nothing but the preset check passes;
+canon (see "Overrides"); `off` when nothing but the preset and `biome-runs` checks pass;
 `partial` otherwise, which includes "fully wired, but overrides something".
 Wiring is a report: it never changes `doctor`'s exit code, which stays the
 tools-and-drift verdict.
 
 The TypeScript checks (`installed`, `sgconfig-canon`, `lint-script`, `ci`,
-`preset`) run only when TypeScript is enabled, the `rust.*` checks only when
+`biome-runs`, `preset`) run only when TypeScript is enabled, the `rust.*` checks only when
 Rust is (see [Languages](#languages)); the two hook checks are shared. A
 Rust-only repo is `on` with the hook checks and the four Rust checks.
 
@@ -747,7 +755,7 @@ version than this guardrails knows is refused, never written.
 | `repos` | repo | `key` (unique), `host`, `owner`, `name` |
 | `runs` | run | `repo_id`, `at`, `command`, `root`, `sha`, `branch`, `duration_ms`, `exit_code`, `guardrails_version`, `node_version`, `ast_grep_version`, `biome_version`, `wiring`, `errors`, `warnings`, `overrides`, `overrides_without_reason`, `languages` (v2: the enabled languages, comma-separated, `typescript,rust`; `NULL` for a v1 run) |
 | `run_parts` | run × part, and run × language for findings | `run_id`, `part` (`findings`/`overrides`/`wiring`/`metrics`), `status` (`measured`/`unavailable`/`skipped`), `scope` (`full`/`diff`/`paths`), `reason`, `language` (v2: `NULL` for the part of the whole run; a `findings` row per language checked, `typescript` or `rust`) |
-| `run_wiring` | run × wiring check | `run_id`, `check_id`, `pass`, `detail`, `adapter` (v2: `shared` for the hook checks, `typescript`, or `rust` for `rust.*`) |
+| `run_wiring` | run × wiring check | `run_id`, `check_id`, `pass`, `detail`, `adapter` (v2: `shared` for the hook checks, `typescript`, or `rust` for `rust.*`). Every check is here, also `biome-runs`, which has no `projects_latest` column yet |
 | `run_rule_counts` | run × rule × tier × source | `run_id`, `rule`, `tier`, `source`, `count`, `tool` (v2: `ast-grep`, `guardrails`, `clippy`, `rustc`, `rustfmt`) |
 | `run_findings` | finding, at most 200 per run, errors first | `run_id`, `rule`, `tier`, `source`, `file`, `line`, `message`, `tool` (v2) |
 | `run_overrides` | override | `run_id`, `kind`, `rule`, `where`, `file`, `line`, `reason`, `has_reason` |
@@ -1042,6 +1050,9 @@ checking anything. `[toolchain]` settings do not silence it.
 
 1. **Task script bypasses:** a `build`, `lint`, `typecheck`, `test`, or
    `format` script in `package.json` that does not call `guardrails <verb>`.
+   A `lint` script that already does what `guardrails lint` does, running
+   Biome's checks, `guardrails verify-diff` and `guardrails doctor` (one
+   level into the scripts and files it calls), is not a bypass.
 2. **Slow JS tools** defined in `configs/toolchain.json`:
 
 | tool / package | replacement |
