@@ -394,6 +394,10 @@ function lintByHandCases(): void {
       "lint:all": "biome ci . && guardrails verify-diff && guardrails doctor",
     }),
   );
+  check(
+    "lint calling a script that runs guardrails lint is not a bypass",
+    !lintFinding("pnpm -s lint:all", { "lint:all": "guardrails lint" }),
+  );
   check("lint of Biome alone is a bypass", lintFinding("biome check ."));
   check(
     "lint of verify-diff and doctor without Biome is a bypass",

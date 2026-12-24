@@ -21,9 +21,16 @@ const BIOME_CHECK =
 const REWRITES = /\s--(?:write|fix|apply|apply-unsafe)\b/;
 const GUARDRAILS_LINT = /\bguardrails\s+lint\b/;
 
-/** Splits a script or a shell file into the commands it runs. */
+/** A comment line in a shell file, a workflow or a script file: it runs nothing. */
+const COMMENT = /^\s*(?:#|\/\/|\/?\*)/;
+
+/** Splits a script or a shell file into the commands it runs, without comment lines. */
 function commands(text: string): string[] {
-  return text.split(/&&|\|\||[;|\n]/).map((c) => c.trim());
+  return text
+    .split("\n")
+    .filter((line) => !COMMENT.test(line))
+    .flatMap((line) => line.split(/&&|\|\||[;|]/))
+    .map((c) => c.trim());
 }
 
 /** A command line that runs Biome's own checks. */

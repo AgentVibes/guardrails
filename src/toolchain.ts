@@ -286,7 +286,8 @@ const RUNS_DOCTOR = /\bguardrails\s+doctor\b/;
  */
 function lintDoesGuardrailsLint(dir: string, scripts: Record<string, string>): boolean {
   const text = scriptReach(dir, scripts, "lint");
-  if (/\bguardrails\s+lint\b/.test(text)) return false; // the ordinary check covers it
+  // `lint` → `lint:all` → `guardrails lint`: the task itself, one script further.
+  if (/\bguardrails\s+lint\b/.test(text)) return true;
   return runsBiome(text, dir) && RUNS_VERIFY_DIFF.test(text) && RUNS_DOCTOR.test(text);
 }
 

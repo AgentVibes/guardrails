@@ -145,6 +145,28 @@ const CASES: Case[] = [
     failing: ["biome-runs"],
   },
   {
+    name: "a comment that names biome lint does not count",
+    tree: {
+      ...WIRED,
+      "package.json": PKG({ lint: "guardrails verify-diff" }),
+      ".github/workflows/ci.yml":
+        "# pnpm lint = biome lint + verify-diff\njobs:\n  g:\n    uses: AgentVibes/guardrails/.github/workflows/guardrails-gate.yml@v0\n",
+    },
+    state: "partial",
+    failing: ["biome-runs"],
+  },
+  {
+    name: "a git hook running Biome passes biome-runs",
+    tree: {
+      ...WIRED,
+      "package.json": PKG({ lint: "guardrails verify-diff" }),
+      ".husky/pre-commit": "pnpm exec biome check --staged\n",
+    },
+    state: "on",
+    doctorState: "partial",
+    failing: [],
+  },
+  {
     // With an oxlint config and no biome.json, `guardrails lint` runs oxlint.
     name: "guardrails lint that picks oxlint does not run Biome",
     tree: (() => {

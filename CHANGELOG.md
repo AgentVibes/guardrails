@@ -1,16 +1,16 @@
 # Changelog
 
-## 0.8.0 (2026-12-26)
+## 0.8.0 (2026-12-25)
 
 `guardrails doctor` says when Biome runs nowhere. Before, a repository whose `lint` was
 `guardrails verify-diff` passed every wiring check, while Biome never ran and its errors
 piled up unseen.
 
 - **New wiring check `biome-runs`:** passes when a script in any tracked `package.json`,
-  or a CI file, runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` with Biome
+  an agent hook, a git hook (`.husky`, `.githooks`, lefthook, pre-commit) or a CI file runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` with Biome
   as its linter, or calls the reusable gate with `biome: true`. `guardrails verify` and
   `verify-diff` do not count: they never run Biome. A run that rewrites files
-  (`--write`, `--fix`) does not count either. The check alone does not lift a repository
+  (`--write`, `--fix`) and a comment line do not count either. The check alone does not lift a repository
   out of `off`. It is recorded in `run_wiring`; `projects_latest` gets no column for it,
   so the schema stays v2.
 - **No `lint` bypass warning for a `lint` that already does what `guardrails lint` does:**

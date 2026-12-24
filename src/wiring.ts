@@ -214,12 +214,28 @@ const GATE_BIOME_ON = /^\s*biome:\s*true\b/m;
 
 /**
  * Whether Biome's checks run anywhere: a package script (any package.json in
- * the repo, one level into the scripts and files it calls) or a CI workflow
+ * the repo, one level into the scripts and files it calls), an agent hook in
+ * .claude/settings.json, a git hook (.husky, .githooks, lefthook,
+ * pre-commit), or a CI workflow
  * that runs `biome check|lint|ci` or `guardrails lint` with Biome as its
  * linter, or the reusable gate with `biome: true`. Running guardrails alone
  * (`verify-diff`, `verify`) is not enough: those never run Biome.
  */
-function checkBiomeRuns(root: string): WiringCheck {
+/** Git hook files and hook-manager configs whose commands a commit runs. */
+function gitHookFiles(root: string): string[] {
+  const out: string[] = [];
+  for (const dir of [".husky", ".githooks"]) {
+    const abs = join(root, dir);
+    if (!existsSync(abs)) continue;
+    for (const f of readdirSync(abs, { withFileTypes: true }))
+      if (f.isFile()) out.push(`${dir}/${f.name}`);
+  }
+  for (const f of ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".pre-commit-config.yaml"])
+    if (existsSync(join(root, f))) out.push(f);
+  return out.sort();
+}
+
+function checkBiomeRuns(root: string, hooks: ReturnType<typeof hookCommands>): WiringCheck {
   for (const rel of trackedPackageJsons(root)) {
     const pkg = readPackageJson(join(root, rel));
     if (pkg === undefined) continue;
@@ -229,6 +245,16 @@ function checkBiomeRuns(root: string): WiringCheck {
         return pass("biome-runs", `${rel} script "${name}" runs Biome`);
     }
   }
+  if (hooks.status === "read") {
+    for (const [event, cmds] of hooks.byEvent) {
+      if (cmds.some((c) => runsBiome(c, root)))
+        return pass("biome-runs", `.claude/settings.json ${event} hook runs Biome`);
+    }
+  }
+  for (const f of gitHookFiles(root)) {
+    if (runsBiome(readFileSync(join(root, f), "utf8"), root))
+      return pass("biome-runs", `${f} runs Biome`);
+  }
   for (const f of ciFiles(root)) {
     const text = readFileSync(join(root, f), "utf8");
     if (REUSABLE_GATE.test(text) && GATE_BIOME_ON.test(text))
@@ -237,7 +263,7 @@ function checkBiomeRuns(root: string): WiringCheck {
   }
   return fail(
     "biome-runs",
-    "no package script or CI workflow runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` (guardrails verify and verify-diff do not run Biome)",
+    "no package script, agent or git hook, or CI workflow runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` (guardrails verify and verify-diff do not run Biome)",
   );
 }
 
@@ -386,7 +412,7 @@ export function detectWiring(
       checkSgconfig(root),
       lint.check,
       checkCi(root, lint.script),
-      checkBiomeRuns(root),
+      checkBiomeRuns(root, hooks),
       ...hookChecks,
       checkPreset(root),
     ];
