@@ -32,6 +32,18 @@ on:
         required: false
         type: boolean
         default: false
+      biome:
+        description: >-
+          also run `biome ci .`: Biome's lint and format checks over the whole
+          repo, as `guardrails lint` runs them locally. verify-diff and the
+          metrics ratchet never run Biome. Off by default so that moving @v0
+          does not turn a consumer with Biome debt red; turn it on once
+          `biome check .` is clean. Biome comes from the repo's
+          devDependencies (@biomejs/biome) or from tool_versions (`biome 2.5.10`);
+          without either the step fails and says so.
+        required: false
+        type: boolean
+        default: false
       guardrails_cmd:
         description: "how to invoke the CLI; the default resolves the installed dependency's bin. Override only for unusual layouts (this repo's selftest uses `node dist/cli.js` — pnpm does not link a package's own bin)"
         required: false
@@ -226,6 +238,16 @@ jobs:
           else
             echo "::notice title=guardrails metrics::no baseline at .guardrails/metrics.json — metrics ratchet SKIPPED. Create one with 'guardrails metrics --update-baseline' and commit it."
           fi
+
+      - name: biome
+        if: ${{ inputs.biome }}
+        working-directory: ${{ env.MAIN_DIR }}
+        run: |
+          if ! pnpm exec biome --version >/dev/null 2>&1; then
+            echo "::error title=guardrails biome::biome: true, but no biome binary: add @biomejs/biome to devDependencies or 'biome <version>' to tool_versions." >&2
+            exit 1
+          fi
+          pnpm exec biome ci .
 
       - name: leaks gate
         if: ${{ inputs.leaks }}

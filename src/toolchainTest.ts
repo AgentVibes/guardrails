@@ -371,8 +371,47 @@ function allowAndDoctorCases(): void {
   }
 }
 
+/** A `lint` that runs what `guardrails lint` runs, by hand, is not a bypass; one step short is. */
+function lintByHandCases(): void {
+  const lintFinding = (lint: string, extra: Record<string, string> = {}): boolean => {
+    const dir = makeFixture({
+      ...WIRED_BASE,
+      "package.json": JSON.stringify({ name: "example-app", scripts: { lint, ...extra } }),
+    });
+    try {
+      return scanToolchain(dir).findings.some((f) => f.tool === "script:lint");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  check(
+    "lint of Biome, verify-diff and doctor (guardrails' own form) is not a bypass",
+    !lintFinding("biome check . && pnpm -s guardrails verify-diff && pnpm -s guardrails doctor"),
+  );
+  check(
+    "the same through a called script is not a bypass",
+    !lintFinding("pnpm -s lint:all", {
+      "lint:all": "biome ci . && guardrails verify-diff && guardrails doctor",
+    }),
+  );
+  check(
+    "lint calling a script that runs guardrails lint is not a bypass",
+    !lintFinding("pnpm -s lint:all", { "lint:all": "guardrails lint" }),
+  );
+  check("lint of Biome alone is a bypass", lintFinding("biome check ."));
+  check(
+    "lint of verify-diff and doctor without Biome is a bypass",
+    lintFinding("guardrails verify-diff && guardrails doctor"),
+  );
+  check(
+    "lint that rewrites with Biome is a bypass",
+    lintFinding("biome check --write . && guardrails verify-diff && guardrails doctor"),
+  );
+}
+
 function main(): number {
   findingKindsCases();
+  lintByHandCases();
   typescriptVersionCases();
   allowAndDoctorCases();
   if (failed > 0) {

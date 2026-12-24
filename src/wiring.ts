@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { match } from "ts-pattern";
 import { z } from "zod";
+import { packageDir, runsBiome, scriptReach } from "./biomeRuns.js";
 import { isUnguardedHook, upgradeHint } from "./claudeHooks.js";
 import { hasLanguage, type LanguageId, languagesOrDetected } from "./lang/languages.js";
 import {
@@ -15,6 +16,7 @@ import { collectOverrides, type OverrideReport } from "./overrides.js";
 import { isPackageSource, PACKAGE_NAME } from "./packagePaths.js";
 import { presetDrift } from "./presetDrift.js";
 import { declaredRuleDirs } from "./repoRules.js";
+import { readPackageJson, trackedPackageJsons } from "./toolchain.js";
 
 // Wiring: is guardrails actually running in this repo, or only installed?
 // Each check reads one file and answers pass/fail with the evidence. `doctor`
@@ -34,6 +36,7 @@ export const WIRING_CHECKS = [
   "sgconfig-canon",
   "lint-script",
   "ci",
+  "biome-runs",
   "hook-postedit",
   "hook-stop",
   "preset",
@@ -206,6 +209,64 @@ export function ciFiles(root: string): string[] {
 
 const REUSABLE_GATE = /agentvibes\/guardrails\/\.github\/workflows\/guardrails-gate\.ya?ml/i;
 
+/** The reusable gate called with its Biome step on (`biome: true` among its inputs). */
+const GATE_BIOME_ON = /^\s*biome:\s*true\b/m;
+
+/**
+ * Whether Biome's checks run anywhere: a package script (any package.json in
+ * the repo, one level into the scripts and files it calls), an agent hook in
+ * .claude/settings.json, a git hook (.husky, .githooks, lefthook,
+ * pre-commit), or a CI workflow
+ * that runs `biome check|lint|ci` or `guardrails lint` with Biome as its
+ * linter, or the reusable gate with `biome: true`. Running guardrails alone
+ * (`verify-diff`, `verify`) is not enough: those never run Biome.
+ */
+/** Git hook files and hook-manager configs whose commands a commit runs. */
+function gitHookFiles(root: string): string[] {
+  const out: string[] = [];
+  for (const dir of [".husky", ".githooks"]) {
+    const abs = join(root, dir);
+    if (!existsSync(abs)) continue;
+    for (const f of readdirSync(abs, { withFileTypes: true }))
+      if (f.isFile()) out.push(`${dir}/${f.name}`);
+  }
+  for (const f of ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".pre-commit-config.yaml"])
+    if (existsSync(join(root, f))) out.push(f);
+  return out.sort();
+}
+
+function checkBiomeRuns(root: string, hooks: ReturnType<typeof hookCommands>): WiringCheck {
+  for (const rel of trackedPackageJsons(root)) {
+    const pkg = readPackageJson(join(root, rel));
+    if (pkg === undefined) continue;
+    const dir = packageDir(root, rel);
+    for (const name of Object.keys(pkg.scripts)) {
+      if (runsBiome(scriptReach(dir, pkg.scripts, name), dir))
+        return pass("biome-runs", `${rel} script "${name}" runs Biome`);
+    }
+  }
+  if (hooks.status === "read") {
+    for (const [event, cmds] of hooks.byEvent) {
+      if (cmds.some((c) => runsBiome(c, root)))
+        return pass("biome-runs", `.claude/settings.json ${event} hook runs Biome`);
+    }
+  }
+  for (const f of gitHookFiles(root)) {
+    if (runsBiome(readFileSync(join(root, f), "utf8"), root))
+      return pass("biome-runs", `${f} runs Biome`);
+  }
+  for (const f of ciFiles(root)) {
+    const text = readFileSync(join(root, f), "utf8");
+    if (REUSABLE_GATE.test(text) && GATE_BIOME_ON.test(text))
+      return pass("biome-runs", `${f} runs the reusable gate with biome: true`);
+    if (runsBiome(text, root)) return pass("biome-runs", `${f} runs Biome`);
+  }
+  return fail(
+    "biome-runs",
+    "no package script, agent or git hook, or CI workflow runs `biome check`, `biome lint`, `biome ci` or `guardrails lint` (guardrails verify and verify-diff do not run Biome)",
+  );
+}
+
 function checkCi(root: string, lintScript: string | undefined): WiringCheck {
   const files = ciFiles(root);
   if (files.length === 0)
@@ -311,11 +372,11 @@ function countOverrides(root: string, report: OverrideReport | undefined): Overr
 export function wiringState(checks: readonly WiringCheck[], overrides: OverrideCount): WiringState {
   const passed = (id: WiringCheckId): boolean =>
     checks.some((c) => c.id === id && c.status === "pass");
-  // The preset and the neutral Rust checks say nothing about whether
-  // guardrails runs: alone they do not lift a repo out of `off`.
+  // The preset, Biome running, and the neutral Rust checks say nothing about
+  // whether guardrails runs: alone they do not lift a repo out of `off`.
   const wiredAnywhere = checks
     .map((c) => c.id)
-    .filter((id) => id !== "preset" && !NEUTRAL_RUST_CHECKS.has(id))
+    .filter((id) => id !== "preset" && id !== "biome-runs" && !NEUTRAL_RUST_CHECKS.has(id))
     .some(passed);
   if (!wiredAnywhere) return "off";
   const allPass = checks.every((c) => c.status === "pass");
@@ -351,6 +412,7 @@ export function detectWiring(
       checkSgconfig(root),
       lint.check,
       checkCi(root, lint.script),
+      checkBiomeRuns(root, hooks),
       ...hookChecks,
       checkPreset(root),
     ];

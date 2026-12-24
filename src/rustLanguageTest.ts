@@ -286,7 +286,7 @@ function wiring(): void {
     expect(
       "a TypeScript repo keeps exactly the TypeScript checks",
       w.checks.map((c) => c.id).join() ===
-        "installed,sgconfig-canon,lint-script,ci,hook-postedit,hook-stop,preset",
+        "installed,sgconfig-canon,lint-script,ci,biome-runs,hook-postedit,hook-stop,preset",
       w.checks,
     );
   });
