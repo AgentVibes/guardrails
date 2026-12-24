@@ -23,15 +23,6 @@ jobs:
         ast-grep 0.45.2
         biome 2.5.10
         gitleaks 8.30.1
-      # The Biome step needs a biome binary; this repo pins it in mise.toml,
-      # not in devDependencies, so the toolchain list adds it.
-      biome: true
-      tool_versions: |
-        node 25.9.0
-        pnpm 10.12.1
-        ast-grep 0.45.2
-        biome 2.5.10
-        gitleaks 8.30.1
       # pnpm does not link a package's own bin into node_modules/.bin, so the
       # self-repo invokes the built CLI directly (prepare builds dist on install).
       guardrails_cmd: node dist/cli.js
