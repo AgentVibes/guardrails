@@ -1046,7 +1046,7 @@ checking anything. `[toolchain]` settings do not silence it.
 
 `guardrails doctor` (and `doctor --json`) scans every tracked `package.json`
 (root and workspaces, skipping `node_modules`) and `.github/workflows/*.yml|yaml`
-`run:` lines for two kinds of slowdowns:
+`run:` lines for slowdowns and for the wrong package manager:
 
 1. **Task script bypasses:** a `build`, `lint`, `typecheck`, `test`, or
    `format` script in `package.json` that does not call `guardrails <verb>`.
@@ -1066,6 +1066,20 @@ checking anything. `[toolchain]` settings do not silence it.
 | `ts-node` | `guardrails run` |
 | `jest` | `vitest` |
 
+3. **Package manager:** every repository uses pnpm, at least the major version in
+   `packageManager.minMajor` of `configs/toolchain.json` (12).
+
+| `tool` | what is found |
+|---|---|
+| `npm` | a tracked `package-lock.json`; `packageManager: "npm@…"`; a script or a workflow `run:` line that calls `npm install`, `ci`, `run`, `test`, `exec` or a similar command |
+| `yarn` | a tracked `yarn.lock`; `packageManager: "yarn@…"`; a script or a `run:` line that calls `yarn` |
+| `pnpm` | `packageManager` or a mise file (`mise.toml`, `.mise.toml`, `.tool-versions` and mise's other config paths) pins a lower major |
+
+   Not found on purpose: `npm publish`, `npm view` and other registry commands,
+   `npm install -g`, `npx`, a pin of `latest`, and a repository that pins no
+   version at all. A pnpm version written elsewhere (a workflow input, a
+   Dockerfile) is not read.
+
 Configure `[toolchain]` in `.agentvibes/project.toml`:
 
 ```toml
@@ -1075,6 +1089,10 @@ severity = "warning"   # "warning" (default) | "error" | "off"
 [[toolchain.allow]]
 tool = "webpack"
 reason = "custom loader plugin not yet migrated to rspack"
+
+[[toolchain.allow]]
+tool = "npm"           # only npm: an old pnpm needs its own entry, tool = "pnpm"
+reason = "the hosting service installs with npm"
 ```
 
 - With `severity = "warning"` (default), `doctor`'s exit code is unchanged and

@@ -1,4 +1,32 @@
 {
+  "packageManager": {
+    "name": "pnpm",
+    "minMajor": 12,
+    "why": "one package manager and one lockfile in every repository",
+    "others": [
+      {
+        "id": "npm",
+        "lockfiles": ["package-lock.json"],
+        "subcommands": [
+          "install",
+          "i",
+          "ci",
+          "add",
+          "uninstall",
+          "remove",
+          "update",
+          "run",
+          "run-script",
+          "exec",
+          "x",
+          "test",
+          "t",
+          "start"
+        ]
+      },
+      { "id": "yarn", "lockfiles": ["yarn.lock"] }
+    ]
+  },
   "tools": [
     {
       "id": "eslint",

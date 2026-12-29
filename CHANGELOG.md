@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.0 (2026-12-30)
+
+`guardrails doctor` checks the package manager: pnpm, version 12 or later.
+
+- **New findings of the kind `package-manager`** in the toolchain scan. `npm` and `yarn`: a
+  tracked `package-lock.json` or `yarn.lock`, `packageManager`, and calls in `package.json`
+  scripts and workflow `run:` lines. `pnpm`: `packageManager` or a mise file pins a version
+  below 12. The lowest version is `packageManager.minMajor` in `configs/toolchain.json`.
+- **Exceptions** work as for the other tools: `[[toolchain.allow]]` with `tool = "npm"`,
+  `"yarn"` or `"pnpm"` and a reason.
+- **The reusable gate installs pnpm 12.31.0 by default** (before: 10.12.1). A repository that
+  pins `packageManager` still gets its own version. One that pins nothing and keeps settings
+  in `package.json#pnpm` must pin a version or move them to `pnpm-workspace.yaml`: pnpm 12
+  does not read them there.
+- **On upgrade:** the severity stays `warning`, so `doctor` exits as before, but its wiring can
+  go from `on` to `partial`. With `severity = "error"` the new findings make it exit 1.
+
 ## 0.8.0 (2026-12-25)
 
 `guardrails doctor` says when Biome runs nowhere. Before, a repository whose `lint` was

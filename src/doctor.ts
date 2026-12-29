@@ -332,7 +332,7 @@ function printToolchain(read: ToolchainRead): void {
       console.log(
         `toolchain     ${r.severity} — ${r.findings.length} finding(s), ${r.allowed.length} allowed (${r.withoutReason} without a reason)`,
       );
-      for (const f of r.findings) console.log(`  ${f.kind.padEnd(14)} ${f.where} — ${f.detail}`);
+      for (const f of r.findings) console.log(`  ${f.kind.padEnd(15)} ${f.where} — ${f.detail}`);
       for (const a of r.allowed.filter((x) => !x.hasReason)) {
         console.log(
           `  override-without-reason  [[toolchain.allow]] tool = "${a.tool}" has no reason`,
