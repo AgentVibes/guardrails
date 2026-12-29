@@ -1,11 +1,12 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { runsBiome, scriptReach } from "./biomeRuns.js";
 import { isPlaceholderReason } from "./overrideDeclarations.js";
+import { PackageManagerRuleSchema, scanPackageManager } from "./packageManager.js";
 import { toolchainConfig } from "./packagePaths.js";
+import { gitFiles, walkFiles, workflowCommands } from "./repoFiles.js";
 import { once } from "./runCache.js";
 import {
   hasNativeTypescriptSplit,
@@ -56,16 +57,17 @@ const SlowToolRuleSchema = z.object({
 type SlowToolRule = z.infer<typeof SlowToolRuleSchema>;
 
 const ToolchainTableFileSchema = z.object({
+  packageManager: PackageManagerRuleSchema,
   tools: z.array(SlowToolRuleSchema),
 });
 
-let cachedRules: readonly SlowToolRule[] | undefined;
+type ToolchainTableFile = z.infer<typeof ToolchainTableFileSchema>;
 
-function loadToolRules(): readonly SlowToolRule[] {
-  if (cachedRules !== undefined) return cachedRules;
-  const parsed = ToolchainTableFileSchema.parse(JSON.parse(readFileSync(toolchainConfig, "utf8")));
-  cachedRules = parsed.tools;
-  return cachedRules;
+let cachedTable: ToolchainTableFile | undefined;
+
+function loadToolchainTable(): ToolchainTableFile {
+  cachedTable ??= ToolchainTableFileSchema.parse(JSON.parse(readFileSync(toolchainConfig, "utf8")));
+  return cachedTable;
 }
 
 export function readToolchainConfig(root: string): ToolchainConfig {
@@ -98,7 +100,7 @@ export function readToolchainConfig(root: string): ToolchainConfig {
   };
 }
 
-export type ToolchainFindingKind = "script-bypass" | "slow-tool";
+export type ToolchainFindingKind = "script-bypass" | "slow-tool" | "package-manager";
 
 export interface ToolchainFinding {
   kind: ToolchainFindingKind;
@@ -118,72 +120,20 @@ export interface ToolchainReport {
   withoutReason: number;
 }
 
-const SKIP_DIRS = new Set([
-  "node_modules",
-  ".git",
-  "dist",
-  "build",
-  ".next",
-  "coverage",
-  ".turbo",
-  ".claude",
-]);
-
-function walkPackageJsons(root: string): string[] {
-  const out: string[] = [];
-  const visit = (dir: string): void => {
-    let entries: string[];
-    try {
-      entries = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = join(dir, entry);
-      let st: ReturnType<typeof lstatSync>;
-      try {
-        st = lstatSync(full);
-      } catch {
-        continue;
-      }
-      if (st.isFile() && entry === "package.json") {
-        out.push(relative(root, full).split(sep).join("/"));
-      } else if (st.isDirectory() && !SKIP_DIRS.has(entry)) {
-        visit(full);
-      }
-    }
-  };
-  visit(root);
-  return out.sort();
-}
-
 export function trackedPackageJsons(root: string): string[] {
   return once(`package-jsons:${root}`, () => listPackageJsons(root));
 }
 
 function listPackageJsons(root: string): string[] {
-  const res = spawnSync("git", ["-C", root, "ls-files", "-z"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (!res.error && res.status === 0) {
-    const tracked = res.stdout
-      .split("\0")
-      .filter((p) => p !== "")
-      .filter(
-        (p) =>
-          (p === "package.json" || p.endsWith("/package.json")) &&
-          !p.split("/").includes("node_modules"),
-      )
-      .sort();
-    if (tracked.length > 0) return tracked;
-  }
-  return walkPackageJsons(root);
+  const isPackageJson = (p: string): boolean => basename(p) === "package.json";
+  const tracked = gitFiles(root)?.filter(isPackageJson) ?? [];
+  return tracked.length > 0 ? tracked : walkFiles(root, isPackageJson);
 }
 
 const TASK_SCRIPT_VERBS = ["build", "lint", "typecheck", "test", "format"] as const;
 
 interface ParsedPkg {
+  packageManager: string | undefined;
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
   scripts: Record<string, string>;
@@ -192,6 +142,7 @@ interface ParsedPkg {
 export function readPackageJson(absPath: string): ParsedPkg | undefined {
   try {
     const raw = JSON.parse(readFileSync(absPath, "utf8")) as {
+      packageManager?: unknown;
       dependencies?: unknown;
       devDependencies?: unknown;
       scripts?: unknown;
@@ -205,6 +156,7 @@ export function readPackageJson(absPath: string): ParsedPkg | undefined {
       return out;
     };
     return {
+      packageManager: typeof raw.packageManager === "string" ? raw.packageManager : undefined,
       dependencies: asStringMap(raw.dependencies),
       devDependencies: asStringMap(raw.devDependencies),
       scripts: asStringMap(raw.scripts),
@@ -365,74 +317,26 @@ function scanPackageJson(
   return out;
 }
 
-function scanWorkflowFile(
-  root: string,
-  relPath: string,
-  rules: readonly SlowToolRule[],
-): ToolchainFinding[] {
-  let text: string;
-  try {
-    text = readFileSync(join(root, relPath), "utf8");
-  } catch {
-    return [];
-  }
-  const lines = text.split("\n");
-  const out: ToolchainFinding[] = [];
-  let blockIndent: number | undefined;
-
-  const inspectCommandLine = (cmdText: string, lineNo: number): void => {
-    const trimmed = cmdText.trim();
-    if (trimmed === "" || trimmed.startsWith("#")) return;
-    const cmds = extractCommandNames(trimmed);
-    for (const rule of rules) {
-      const hit = rule.commands.find((c) => cmds.includes(c));
-      if (hit === undefined) continue;
-      out.push({
-        kind: "slow-tool",
-        tool: rule.id,
-        aliases: [...new Set([...rule.aliases, hit])],
-        file: relPath,
-        line: lineNo,
-        where: `${relPath}:${lineNo}`,
-        replacement: rule.replacement,
-        detail: `workflow runs "${hit}" — use ${rule.replacement} (${rule.why})`,
-      });
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i] ?? "";
-    const lineNo = i + 1;
-    const indent = raw.search(/\S/);
-    if (blockIndent !== undefined) {
-      if (indent < 0) continue;
-      if (indent > blockIndent) {
-        inspectCommandLine(raw, lineNo);
-        continue;
-      }
-      blockIndent = undefined;
-    }
-    const runMatch = raw.match(/^(\s*(?:-\s+)?)run:\s*(.*)$/);
-    if (runMatch === null) continue;
-    const prefix = runMatch[1] ?? "";
-    const body = (runMatch[2] ?? "").trim();
-    if (/^[|>][+-]?$/.test(body)) {
-      blockIndent = prefix.length;
-    } else {
-      inspectCommandLine(body, lineNo);
-    }
-  }
-  return out;
-}
-
 function scanWorkflows(root: string, rules: readonly SlowToolRule[]): ToolchainFinding[] {
-  const dir = join(root, ".github", "workflows");
-  if (!existsSync(dir)) return [];
-  const files = readdirSync(dir)
-    .filter((f) => /\.ya?ml$/.test(f))
-    .sort()
-    .map((f) => `.github/workflows/${f}`);
-  return files.flatMap((f) => scanWorkflowFile(root, f, rules));
+  return workflowCommands(root).flatMap(({ file, line, text }) => {
+    const cmds = extractCommandNames(text);
+    return rules.flatMap((rule): ToolchainFinding[] => {
+      const hit = rule.commands.find((c) => cmds.includes(c));
+      if (hit === undefined) return [];
+      return [
+        {
+          kind: "slow-tool",
+          tool: rule.id,
+          aliases: [...new Set([...rule.aliases, hit])],
+          file,
+          line,
+          where: `${file}:${line}`,
+          replacement: rule.replacement,
+          detail: `workflow runs "${hit}" — use ${rule.replacement} (${rule.why})`,
+        },
+      ];
+    });
+  });
 }
 
 function matchesAllow(finding: ToolchainFinding, allow: ToolchainAllowEntry): boolean {
@@ -450,7 +354,7 @@ export function scanToolchain(root: string): ToolchainReport {
     };
   }
 
-  const rules = loadToolRules();
+  const { tools: rules, packageManager } = loadToolchainTable();
   const rootPkg = readPackageJson(join(root, "package.json"));
   const rootHasNativePreview =
     rootPkg?.dependencies["@typescript/native-preview"] !== undefined ||
@@ -460,6 +364,14 @@ export function scanToolchain(root: string): ToolchainReport {
   const rawFindings: ToolchainFinding[] = [
     ...pkgFiles.flatMap((f) => scanPackageJson(root, f, rules, rootHasNativePreview)),
     ...scanWorkflows(root, rules),
+    ...scanPackageManager(
+      root,
+      packageManager,
+      pkgFiles.flatMap((file) => {
+        const pkg = readPackageJson(join(root, file));
+        return pkg === undefined ? [] : [{ file, ...pkg }];
+      }),
+    ),
   ];
 
   const usedAllows = new Set<number>();
