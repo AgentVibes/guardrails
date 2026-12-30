@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.1 (2026-12-30)
+
+`guardrails test` runs Rust doctests again when it picks cargo-nextest.
+
+- **Before:** with cargo-nextest installed, `guardrails test` ran only `cargo nextest run`, which
+  does not run doctests, so a failing doctest passed unseen. Plain `cargo test` runs them.
+- **Now:** after nextest passes, `cargo test --doc` runs for the selected packages that have a
+  library target, with the package, feature and lockfile flags of the call (`-p`, `--workspace`,
+  `--exclude`, `--features`, `--all-features`, `--no-default-features`, `--locked`, `--offline`,
+  `--frozen`, `--manifest-path`). It is skipped, with one line on stderr, when no selected
+  package has a library target or when none of their doc comments holds a code block (or a
+  `#[doc = include_str!(...)]`).
+- `TaskProvider.after` now also gets the task's arguments.
+
 ## 0.9.0 (2026-12-30)
 
 `guardrails doctor` checks the package manager: pnpm, version 12 or later.

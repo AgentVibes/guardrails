@@ -1,4 +1,5 @@
 import { hasLanguage, languagesOrDetected } from "../lang/languages.js";
+import { runCargoDoctests } from "./cargoDoctests.js";
 import { findLocalBin, hasAnyFile, hasBinary, readRootPackage } from "./resolveBinary.js";
 import type { TaskProvider } from "./types.js";
 
@@ -89,6 +90,8 @@ export const cargoNextestProvider: TaskProvider = {
   },
   priority: () => 15,
   command: (_root, args) => ["nextest", "run", ...args],
+  // nextest skips doctests: run them as plain `cargo test` would.
+  after: (root, _json, args) => runCargoDoctests(root, args),
 };
 
 export const cargoTestProvider: TaskProvider = {

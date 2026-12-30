@@ -1000,7 +1000,7 @@ config key if the active binary is missing.
 | `build` | `next build --turbopack`, `vite build`, `tsdown` (when `exports`/`main` present), `cargo build` (Rust) | `[build] command` / `[tasks.build]` |
 | `lint` | `biome check .` + `guardrails verify-diff` + `guardrails doctor` | `oxlint` (when `.oxlintrc.json` without `biome.json`, or configured) |
 | `typecheck` | `tsc --noEmit` (`typescript >= 7`, plain or through the split; recommended: `typescript ^7.1.2`), `tsgo --noEmit` (`@typescript/native-preview`), `tsc --noEmit` (`typescript < 7`, prints upgrade warning), `cargo check` (Rust) | `tsc`, `tsgo`, `cargo` |
-| `test` | `vitest run`, `bun test`, `node --test`, `cargo nextest run` / `cargo test` (Rust) | `vitest`, `bun`, `node`, `cargo-nextest`, `cargo-test` |
+| `test` | `vitest run`, `bun test`, `node --test`, `cargo nextest run` then `cargo test --doc` (nextest skips doctests) / `cargo test` (Rust) | `vitest`, `bun`, `node`, `cargo-nextest`, `cargo-test` |
 | `format` | `biome format --write .` | `dprint` (`dprint fmt`) |
 | `run` | `node` (native type stripping on `>= 22.18` / `>= 23.6`), else `bun` | `node`, `bun` |
 

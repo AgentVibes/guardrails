@@ -307,7 +307,7 @@ export async function runTask(opts: {
         cwd: root,
         json: opts.json,
         run: opts.run,
-        ...(afterFn !== undefined ? { after: () => afterFn(root, opts.json) } : {}),
+        ...(afterFn !== undefined ? { after: () => afterFn(root, opts.json, opts.args) } : {}),
       });
     })
     .exhaustive();
