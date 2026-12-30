@@ -35,8 +35,8 @@ export interface TaskProvider {
   command: (root: string, args: readonly string[], ctx?: TaskContext) => string[];
   /** Optional one-line warning printed before running (e.g. legacy TypeScript). */
   warning?: (root: string, ctx?: TaskContext) => string | undefined;
-  /** Optional follow-up steps after the primary binary exits 0 (e.g. verify-diff + doctor for lint). */
-  after?: (root: string, json: boolean) => number;
+  /** Optional follow-up steps after the primary binary exits 0 (e.g. verify-diff + doctor for lint, doctests after nextest); `args` are the user's task arguments. */
+  after?: (root: string, json: boolean, args: readonly string[]) => number;
 }
 
 export interface ProviderEntry {
